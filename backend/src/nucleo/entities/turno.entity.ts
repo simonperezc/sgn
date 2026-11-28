@@ -49,6 +49,22 @@ export class Turno {
   @Column({ name: 'fecha_cierre', type: 'timestamptz', nullable: true })
   fechaCierre: Date | null;
 
+  /**
+   * Reserva pendiente de pago en línea: ocupa el horario hasta este momento.
+   * Vencida, el horario vuelve a estar disponible (sin tarea programada).
+   */
+  @Column({ name: 'retenido_hasta', type: 'timestamptz', nullable: true })
+  retenidoHasta: Date | null;
+
+  /** Nombre que escribió el cliente al reservar; no modifica su ficha (RNF-33). */
+  @Column({
+    name: 'nombre_informado',
+    type: 'varchar',
+    length: 100,
+    nullable: true,
+  })
+  nombreInformado: string | null;
+
   @Column({ name: 'negocio_id', type: 'uuid' })
   negocioId: string;
 

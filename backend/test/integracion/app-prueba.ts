@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
@@ -23,6 +24,12 @@ import { NegocioController } from '../../src/nucleo/negocios/negocio.controller'
 import { NegocioService } from '../../src/nucleo/negocios/negocio.service';
 import { ServicioController } from '../../src/nucleo/servicios/servicio.controller';
 import { ServicioService } from '../../src/nucleo/servicios/servicio.service';
+import {
+  LimitePeticionesGuard,
+  OPCIONES_LIMITE,
+} from '../../src/nucleo/reservas/limite-peticiones';
+import { ReservaPublicaController } from '../../src/nucleo/reservas/reserva-publica.controller';
+import { ReservaPublicaService } from '../../src/nucleo/reservas/reserva-publica.service';
 import { crearVerificadorDePrueba } from '../utils/tokens-cognito';
 
 /** App real sobre la base de pruebas; solo cambia el verificador de Cognito. */
@@ -30,12 +37,14 @@ export async function crearAppDePrueba(
   ds: DataSource,
 ): Promise<INestApplication<App>> {
   const modulo = await Test.createTestingModule({
+    imports: [ThrottlerModule.forRoot(OPCIONES_LIMITE)],
     controllers: [
       NegocioController,
       ServicioController,
       TurnoController,
       ClienteController,
       OdontologiaController,
+      ReservaPublicaController,
     ],
     providers: [
       NegocioService,
@@ -43,6 +52,8 @@ export async function crearAppDePrueba(
       TurnoService,
       ClienteService,
       FichaClienteService,
+      ReservaPublicaService,
+      LimitePeticionesGuard,
       NegocioAccesoGuard,
       PlantillaGuard,
       CognitoAuthGuard,

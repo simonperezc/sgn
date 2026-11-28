@@ -5,11 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { Negocio } from '../entities/negocio.entity';
 import { Servicio } from '../entities/servicio.entity';
 import { Turno } from '../entities/turno.entity';
-import { EstadoTurno } from '../entities/enums';
+import { pendientesVigentes, turnosQueOcupan } from '../agenda/vigencia';
 import type {
   ErrorCampo,
   HorarioDisponible,
@@ -139,12 +139,12 @@ export class ServicioService {
           (turno.fecha === ahora.fecha &&
             turno.horaInicio.slice(0, 5) > ahora.hora),
       );
+    // Las reservas vencidas sin pagar ya no ocupan la agenda: no se ajustan.
     const delServicio = () =>
-      em.findBy(Turno, {
-        negocioId: negocio.id,
-        servicioId: servicio.id,
-        estado: EstadoTurno.PENDIENTE_PAGO,
-      });
+      em.findBy(
+        Turno,
+        pendientesVigentes({ negocioId: negocio.id, servicioId: servicio.id }),
+      );
 
     const fechas = pendientesFuturos(await delServicio()).map((t) => t.fecha);
     await bloquearFechas(em, negocio.id, fechas);
@@ -163,11 +163,10 @@ export class ServicioService {
 
     const conflictos: Turno[] = [];
     for (const turno of afectados) {
-      const delDia = await em.findBy(Turno, {
-        negocioId: negocio.id,
-        fecha: turno.fecha,
-        estado: Not(EstadoTurno.CANCELADO),
-      });
+      const delDia = await em.findBy(
+        Turno,
+        turnosQueOcupan({ negocioId: negocio.id, fecha: turno.fecha }),
+      );
       const rango = nuevoRango(turno);
       const choca = delDia.some(
         (otro) =>

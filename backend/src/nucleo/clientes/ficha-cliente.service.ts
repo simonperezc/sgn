@@ -5,10 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, QueryFailedError } from 'typeorm';
+import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { Cliente } from '../entities/cliente.entity';
 import { EstadoTurno, ResultadoTurno } from '../entities/enums';
 import { Turno } from '../entities/turno.entity';
+import { turnosQueOcupan } from '../agenda/vigencia';
 import type { ErrorCampo } from '../negocios/negocio.validacion';
 import {
   validarCorreo,
@@ -90,7 +91,7 @@ export class FichaClienteService {
     const em = this.dataSource.manager;
     const cliente = await this.buscar(em, negocioId, clienteId);
     const turnos = await em.find(Turno, {
-      where: { negocioId, clienteId, estado: Not(EstadoTurno.CANCELADO) },
+      where: turnosQueOcupan({ negocioId, clienteId }),
       relations: { servicio: true },
       order: { fecha: 'DESC', horaInicio: 'DESC' },
     });
