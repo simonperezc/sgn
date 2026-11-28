@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, QueryFailedError } from 'typeorm';
+import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { Cliente } from '../entities/cliente.entity';
 import { Canal, EstadoTurno } from '../entities/enums';
 import { Negocio } from '../entities/negocio.entity';
@@ -17,6 +17,7 @@ import {
   aMinutos,
   bloquearFechas,
 } from '../agenda/disponibilidad';
+import { turnosQueOcupan } from '../agenda/vigencia';
 import {
   MENSAJE_TELEFONO_INVALIDO,
   normalizarTelefono,
@@ -166,8 +167,13 @@ export class TurnoService {
   /** Agenda de un día del negocio, incluidos los cancelados. */
   async listar(negocioId: string, fecha: unknown): Promise<TurnoVista[]> {
     exigirValidos([validarFecha(fecha)]);
+    const delDia = { negocioId, fecha: fecha as string };
     const turnos = await this.dataSource.getRepository(Turno).find({
-      where: { negocioId, fecha: fecha as string },
+      // Las reservas en línea vencidas sin pagar no se muestran (no ocupan).
+      where: [
+        ...turnosQueOcupan(delDia),
+        { ...delDia, estado: EstadoTurno.CANCELADO },
+      ],
       relations: { cliente: true, servicio: true },
       order: { horaInicio: 'ASC' },
     });
@@ -406,11 +412,10 @@ export class TurnoService {
     excluirId?: string,
   ): Promise<void> {
     const horario = (negocio.horarioDisponible ?? {}) as HorarioDisponible;
-    const delDia = await em.findBy(Turno, {
-      negocioId: negocio.id,
-      fecha,
-      estado: Not(EstadoTurno.CANCELADO),
-    });
+    const delDia = await em.findBy(
+      Turno,
+      turnosQueOcupan({ negocioId: negocio.id, fecha }),
+    );
     const ocupados: Ocupado[] = delDia.map((turno) => ({
       id: turno.id,
       inicio: aMinutos(turno.horaInicio),
