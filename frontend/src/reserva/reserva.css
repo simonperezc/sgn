@@ -1,0 +1,73 @@
+.reserva-cabecera h1 {
+  margin: 8px 0 4px;
+  font-size: 1.6em;
+  overflow-wrap: anywhere;
+}
+
+.reserva-cabecera p {
+  margin: 0;
+}
+
+.reserva .paso {
+  margin: 16px 0 8px;
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.opciones-servicio {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.opcion-servicio {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.opcion-servicio > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.opcion-servicio .detalle {
+  font-size: 0.9em;
+}
+
+.horarios {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+}
+
+.formulario .horarios button {
+  min-height: 40px;
+  padding: 6px 4px;
+}
+
+.formulario .horarios button.elegido {
+  /* Las variables de index.css no se cargan en la app: se dan valores por defecto. */
+  border: 2px solid var(--accent, #6d28d9);
+  background: var(--accent, #6d28d9);
+  color: #fff;
+  font-weight: 600;
+}
+
+.enlace-reservas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.enlace-reservas code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

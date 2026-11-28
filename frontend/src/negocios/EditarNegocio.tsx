@@ -9,6 +9,7 @@ import {
   type Horario,
   type Negocio,
 } from './api'
+import EnlaceReservas from '../reserva/EnlaceReservas'
 import FotoNegocio from './FotoNegocio'
 import HorarioEditor from './HorarioEditor'
 import { validarDatos, type Errores } from './validacion'
@@ -76,6 +77,7 @@ export default function EditarNegocio({
   return (
     <form className="formulario" onSubmit={(e) => void guardar(e)} noValidate>
       <h2>Datos del negocio</h2>
+      <EnlaceReservas negocioId={negocio.id} />
       {negocio.tieneFoto && <FotoNegocio idToken={idToken} negocioId={negocio.id} />}
       <label>
         Foto (JPG, PNG o WebP, hasta 1 MB)
