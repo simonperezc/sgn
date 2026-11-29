@@ -6,6 +6,7 @@ import { Cliente } from './entities/cliente.entity';
 import { Servicio } from './entities/servicio.entity';
 import { Turno } from './entities/turno.entity';
 import { NegocioFoto } from './entities/negocio-foto.entity';
+import { Pago } from './entities/pago.entity';
 import { ClienteService } from './cliente.service';
 
 /** Núcleo común: entidades base de las que dependen los módulos por rubro. */
@@ -18,6 +19,7 @@ import { ClienteService } from './cliente.service';
       Cliente,
       Servicio,
       Turno,
+      Pago,
     ]),
   ],
   providers: [ClienteService],

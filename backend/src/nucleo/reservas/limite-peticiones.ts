@@ -4,6 +4,9 @@ import { ThrottlerGuard, ThrottlerModuleOptions } from '@nestjs/throttler';
 /** Pedidos por minuto y por IP a las rutas públicas (RNF-11). */
 export const LIMITE_PUBLICO = 60;
 
+/** Reservas por minuto y por IP (POST), más estricto que las consultas. */
+export const LIMITE_RESERVAS = 10;
+
 export const OPCIONES_LIMITE: ThrottlerModuleOptions = {
   throttlers: [{ ttl: 60_000, limit: LIMITE_PUBLICO }],
   errorMessage:

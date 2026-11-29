@@ -28,3 +28,16 @@ export enum ResultadoTurno {
   REALIZADO = 'REALIZADO',
   NO_ASISTIO = 'NO_ASISTIO',
 }
+
+/** Forma de pago elegida en la reserva (RF-37, RF-39). */
+export enum MetodoPago {
+  MERCADO_PAGO = 'MERCADO_PAGO',
+  EFECTIVO = 'EFECTIVO',
+}
+
+/** Estado del pago de un turno (RF-40). */
+export enum EstadoPago {
+  PENDIENTE = 'PENDIENTE',
+  APROBADO = 'APROBADO',
+  RECHAZADO = 'RECHAZADO',
+}

@@ -8,6 +8,7 @@ import { Cliente } from '../../src/nucleo/entities/cliente.entity';
 import { Servicio } from '../../src/nucleo/entities/servicio.entity';
 import { Turno } from '../../src/nucleo/entities/turno.entity';
 import { NegocioFoto } from '../../src/nucleo/entities/negocio-foto.entity';
+import { Pago } from '../../src/nucleo/entities/pago.entity';
 import { PoliticaPrivacidad } from '../../src/consentimiento/entities/politica-privacidad.entity';
 import { ConsentimientoInformado } from '../../src/consentimiento/entities/consentimiento-informado.entity';
 
@@ -43,6 +44,7 @@ export async function prepararBaseDePrueba(): Promise<DataSource> {
       Servicio,
       Turno,
       NegocioFoto,
+      Pago,
       PoliticaPrivacidad,
       ConsentimientoInformado,
     ],

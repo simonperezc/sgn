@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { Usuario } from '../nucleo/entities/usuario.entity';
 import { ConsentimientoInformado } from '../consentimiento/entities/consentimiento-informado.entity';
 import { EstadoConsentimiento } from '../consentimiento/entities/estado-consentimiento';
@@ -38,7 +38,12 @@ export class PerfilService {
       // Bloquea el consentimiento para que dos ingresos simultáneos no lo
       // vinculen a usuarios distintos.
       const consentimiento = await em.findOne(ConsentimientoInformado, {
-        where: { id: consentimientoId, estado: EstadoConsentimiento.ACEPTADO },
+        where: {
+          id: consentimientoId,
+          estado: EstadoConsentimiento.ACEPTADO,
+          // El consentimiento de un cliente nunca se vincula a un usuario.
+          clienteId: IsNull(),
+        },
         lock: { mode: 'pessimistic_write' },
       });
       if (!consentimiento) {

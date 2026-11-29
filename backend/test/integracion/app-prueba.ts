@@ -1,10 +1,13 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule, ThrottlerModuleOptions } from '@nestjs/throttler';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { CognitoAuthGuard } from '../../src/auth/cognito-auth.guard';
+import { ConsentimientoService } from '../../src/consentimiento/consentimiento.service';
+import { ConsentimientoInformado } from '../../src/consentimiento/entities/consentimiento-informado.entity';
+import { PoliticaPrivacidad } from '../../src/consentimiento/entities/politica-privacidad.entity';
 import { COGNITO_VERIFIER, RELOJ } from '../../src/auth/cognito.constants';
 import { OdontologiaController } from '../../src/modulos/odontologia/odontologia.controller';
 import { ClienteController } from '../../src/nucleo/clientes/cliente.controller';
@@ -32,12 +35,16 @@ import { ReservaPublicaController } from '../../src/nucleo/reservas/reserva-publ
 import { ReservaPublicaService } from '../../src/nucleo/reservas/reserva-publica.service';
 import { crearVerificadorDePrueba } from '../utils/tokens-cognito';
 
-/** App real sobre la base de pruebas; solo cambia el verificador de Cognito. */
+/**
+ * App real sobre la base de pruebas; solo cambia el verificador de Cognito.
+ * El límite de pedidos se puede desactivar en suites que hacen muchos pedidos.
+ */
 export async function crearAppDePrueba(
   ds: DataSource,
+  opcionesLimite: ThrottlerModuleOptions = OPCIONES_LIMITE,
 ): Promise<INestApplication<App>> {
   const modulo = await Test.createTestingModule({
-    imports: [ThrottlerModule.forRoot(OPCIONES_LIMITE)],
+    imports: [ThrottlerModule.forRoot(opcionesLimite)],
     controllers: [
       NegocioController,
       ServicioController,
@@ -53,6 +60,7 @@ export async function crearAppDePrueba(
       ClienteService,
       FichaClienteService,
       ReservaPublicaService,
+      ConsentimientoService,
       LimitePeticionesGuard,
       NegocioAccesoGuard,
       PlantillaGuard,
@@ -60,7 +68,14 @@ export async function crearAppDePrueba(
       { provide: COGNITO_VERIFIER, useValue: crearVerificadorDePrueba() },
       { provide: RELOJ, useValue: () => Date.now() },
       { provide: getDataSourceToken(), useValue: ds },
-      ...[Negocio, NegocioFoto, Usuario, Cliente].map((entidad) => ({
+      ...[
+        Negocio,
+        NegocioFoto,
+        Usuario,
+        Cliente,
+        PoliticaPrivacidad,
+        ConsentimientoInformado,
+      ].map((entidad) => ({
         provide: getRepositoryToken(entidad),
         useValue: ds.getRepository(entidad),
       })),
