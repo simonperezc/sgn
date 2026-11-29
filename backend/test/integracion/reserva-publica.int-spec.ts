@@ -162,7 +162,8 @@ describe('Formulario público de reserva: negocio y horarios libres (CU 7)', () 
       'Limpieza',
     ]);
     expect(negocio.servicios[0].precio).toBe('1500.00');
-    expect(negocio.pagoEnLinea).toBe(false);
+    // Con Mercado Pago configurado (simulado en las pruebas).
+    expect(negocio.pagoEnLinea).toBe(true);
     // Nada del propietario ni de la configuración interna.
     expect(Object.keys(negocio).sort()).toEqual([
       'contacto',

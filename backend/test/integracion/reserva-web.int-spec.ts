@@ -30,6 +30,7 @@ import {
   MAX_RESERVAS_WEB_POR_TELEFONO,
   sumarDias,
 } from '../../src/nucleo/reservas/reserva-publica.service';
+import { MercadoPagoFalso } from '../utils/mercado-pago-falso';
 import { firmarToken } from '../utils/tokens-cognito';
 import { crearAppDePrueba } from './app-prueba';
 import { prepararBaseDePrueba } from './base-datos';
@@ -135,10 +136,14 @@ describe('Reserva vía formulario web con consentimiento y pago en efectivo (CU 
         version: '1.1',
       });
     // Sin límite de pedidos: esta suite hace muchas reservas seguidas.
-    app = await crearAppDePrueba(ds, {
-      ...OPCIONES_LIMITE,
-      skipIf: () => true,
-    });
+    // Mercado Pago sin configurar: esta suite prueba la reserva en efectivo.
+    const sinMercadoPago = new MercadoPagoFalso();
+    sinMercadoPago.activo = false;
+    app = await crearAppDePrueba(
+      ds,
+      { ...OPCIONES_LIMITE, skipIf: () => true },
+      sinMercadoPago,
+    );
   });
 
   afterAll(async () => {
@@ -384,7 +389,7 @@ describe('Reserva vía formulario web con consentimiento y pago en efectivo (CU 
     });
   });
 
-  it('mientras no esté integrado Mercado Pago, el pago en línea se rechaza y se ofrece efectivo, sin guardar nada', async () => {
+  it('sin Mercado Pago configurado, el pago en línea se rechaza y se ofrece efectivo, sin guardar nada', async () => {
     const respuesta = await reservar({
       metodoPago: MetodoPago.MERCADO_PAGO,
     }).expect(409);

@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { ThrottlerModule, ThrottlerModuleOptions } from '@nestjs/throttler';
 import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
@@ -33,6 +34,13 @@ import {
 } from '../../src/nucleo/reservas/limite-peticiones';
 import { ReservaPublicaController } from '../../src/nucleo/reservas/reserva-publica.controller';
 import { ReservaPublicaService } from '../../src/nucleo/reservas/reserva-publica.service';
+import {
+  MERCADO_PAGO,
+  type MercadoPagoCliente,
+} from '../../src/nucleo/pagos/mercado-pago.cliente';
+import { PagosService } from '../../src/nucleo/pagos/pagos.service';
+import { WebhookMercadoPagoController } from '../../src/nucleo/pagos/webhook-mercado-pago.controller';
+import { MercadoPagoFalso, SECRETO_WEBHOOK } from '../utils/mercado-pago-falso';
 import { crearVerificadorDePrueba } from '../utils/tokens-cognito';
 
 /**
@@ -42,9 +50,22 @@ import { crearVerificadorDePrueba } from '../utils/tokens-cognito';
 export async function crearAppDePrueba(
   ds: DataSource,
   opcionesLimite: ThrottlerModuleOptions = OPCIONES_LIMITE,
+  mercadoPago: MercadoPagoCliente = new MercadoPagoFalso(),
 ): Promise<INestApplication<App>> {
   const modulo = await Test.createTestingModule({
-    imports: [ThrottlerModule.forRoot(opcionesLimite)],
+    imports: [
+      ThrottlerModule.forRoot(opcionesLimite),
+      ConfigModule.forRoot({
+        isGlobal: true,
+        ignoreEnvFile: true,
+        load: [
+          () => ({
+            MP_WEBHOOK_SECRET: SECRETO_WEBHOOK,
+            FRONTEND_URL: 'https://sgn.ejemplo.uy',
+          }),
+        ],
+      }),
+    ],
     controllers: [
       NegocioController,
       ServicioController,
@@ -52,6 +73,7 @@ export async function crearAppDePrueba(
       ClienteController,
       OdontologiaController,
       ReservaPublicaController,
+      WebhookMercadoPagoController,
     ],
     providers: [
       NegocioService,
@@ -60,6 +82,8 @@ export async function crearAppDePrueba(
       ClienteService,
       FichaClienteService,
       ReservaPublicaService,
+      PagosService,
+      { provide: MERCADO_PAGO, useValue: mercadoPago },
       ConsentimientoService,
       LimitePeticionesGuard,
       NegocioAccesoGuard,
