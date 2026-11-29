@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from 'react-oidc-context'
+import { Route, Routes, useLocation } from 'react-router'
 import {
   ConsentimientoRequeridoError,
   SesionVencidaError,
@@ -10,6 +11,7 @@ import { cerrarSesion } from './auth/cerrar-sesion'
 import ClausulaConsentimiento from './consentimiento/ClausulaConsentimiento'
 import PaginaInicial from './inicio/PaginaInicial'
 import AreaNegocios from './negocios/AreaNegocios'
+import Reserva from './reserva/Reserva'
 import {
   borrarConsentimientoPendiente,
   guardarConsentimientoPendiente,
@@ -21,6 +23,7 @@ const AVISO_RECHAZO =
 
 export default function App() {
   const auth = useAuth()
+  const { pathname } = useLocation()
   const [perfil, setPerfil] = useState<Perfil | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   /** Mostrar la cláusula antes de registrarse (sin sesión) o al primer ingreso. */
@@ -73,6 +76,15 @@ export default function App() {
       cancelado = true
     }
   }, [idToken, consentimientoId, auth])
+
+  // CU 7: el formulario de reserva es público; no depende de la sesión.
+  if (pathname.startsWith('/reservar/')) {
+    return (
+      <Routes>
+        <Route path="/reservar/:negocioId" element={<Reserva />} />
+      </Routes>
+    )
+  }
 
   if (auth.isLoading) {
     return <p>Cargando…</p>
