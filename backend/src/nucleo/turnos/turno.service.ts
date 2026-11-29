@@ -5,9 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
+import { DataSource, EntityManager, In, QueryFailedError } from 'typeorm';
 import { Cliente } from '../entities/cliente.entity';
-import { Canal, EstadoTurno } from '../entities/enums';
+import { Canal, EstadoPago, EstadoTurno, MetodoPago } from '../entities/enums';
+import { Pago } from '../entities/pago.entity';
 import { Negocio } from '../entities/negocio.entity';
 import { Servicio } from '../entities/servicio.entity';
 import { Turno } from '../entities/turno.entity';
@@ -49,12 +50,18 @@ export interface TurnoVista {
   nombreInformado: string | null;
   cliente: { id: string; nombre: string; telefono: string };
   servicio: { id: string; nombre: string; duracionMin: number };
+  /**
+   * Estado de pago (RF-40): sin pago (turnos manuales), efectivo pendiente,
+   * en línea pendiente o aprobado. Un turno cancelado con pago aprobado es un
+   * pago a devolver.
+   */
+  pago: { metodo: MetodoPago; estado: EstadoPago } | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_NOTA = 500;
 
-function aVista(turno: Turno): TurnoVista {
+function aVista(turno: Turno, pago?: Pago | null): TurnoVista {
   return {
     id: turno.id,
     fecha: turno.fecha,
@@ -74,6 +81,7 @@ function aVista(turno: Turno): TurnoVista {
       nombre: turno.servicio.nombre,
       duracionMin: turno.servicio.duracionMin,
     },
+    pago: pago ? { metodo: pago.metodo, estado: pago.estado } : null,
   };
 }
 
@@ -180,7 +188,13 @@ export class TurnoService {
       relations: { cliente: true, servicio: true },
       order: { horaInicio: 'ASC' },
     });
-    return turnos.map(aVista);
+    const pagos = turnos.length
+      ? await this.dataSource
+          .getRepository(Pago)
+          .findBy({ turnoId: In(turnos.map((turno) => turno.id)) })
+      : [];
+    const porTurno = new Map(pagos.map((pago) => [pago.turnoId, pago]));
+    return turnos.map((turno) => aVista(turno, porTurno.get(turno.id)));
   }
 
   /** Alta manual (CU 5, RF-24): el turno queda confirmado. */
@@ -308,7 +322,10 @@ export class TurnoService {
       where: { id },
       relations: { cliente: true, servicio: true },
     });
-    return aVista(turno);
+    const pago = await this.dataSource
+      .getRepository(Pago)
+      .findOneBy({ turnoId: turno.id });
+    return aVista(turno, pago);
   }
 
   /** El turno debe ser del negocio (RNF-7, CP-S3-41) y no estar cancelado. */

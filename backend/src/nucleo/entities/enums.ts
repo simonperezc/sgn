@@ -41,3 +41,15 @@ export enum EstadoPago {
   APROBADO = 'APROBADO',
   RECHAZADO = 'RECHAZADO',
 }
+
+/** Tipo de movimiento financiero del negocio (RF-45, RF-46). */
+export enum TipoMovimiento {
+  INGRESO = 'INGRESO',
+  GASTO = 'GASTO',
+}
+
+/** De dónde viene un movimiento: carga manual o un pago aprobado (RF-41). */
+export enum OrigenMovimiento {
+  MANUAL = 'MANUAL',
+  PAGO_TURNO = 'PAGO_TURNO',
+}

@@ -1,9 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { ConsentimientoService } from '../../consentimiento/consentimiento.service';
@@ -33,6 +36,10 @@ import { NegocioFoto } from '../entities/negocio-foto.entity';
 import { Pago } from '../entities/pago.entity';
 import { Servicio } from '../entities/servicio.entity';
 import { Turno } from '../entities/turno.entity';
+import {
+  MERCADO_PAGO,
+  type MercadoPagoCliente,
+} from '../pagos/mercado-pago.cliente';
 import type {
   ErrorCampo,
   HorarioDisponible,
@@ -47,6 +54,16 @@ import {
 
 /** Se puede reservar desde hoy hasta 60 días hacia adelante. */
 export const HORIZONTE_DIAS = 60;
+
+/** Minutos que una reserva con pago en línea retiene el horario (CU 8, 4a). */
+export const RETENCION_MIN = 15;
+
+const PAGO_EN_LINEA_NO_DISPONIBLE = () =>
+  new ConflictException({
+    message:
+      'El pago en línea no está disponible en este momento. Podés reservar y pagar en efectivo.',
+    motivo: 'PAGO_EN_LINEA_NO_DISPONIBLE',
+  });
 
 /** Turnos futuros que un mismo teléfono puede tener reservados por la web en un negocio (RNF-11). */
 export const MAX_RESERVAS_WEB_POR_TELEFONO = 3;
@@ -67,6 +84,8 @@ export interface ReservaCreada {
   horaInicio: string;
   horaFin: string;
   servicio: string;
+  /** Pago en línea: URL del checkout de Mercado Pago a la que se redirige. */
+  urlPago?: string;
 }
 
 export interface PoliticaCliente {
@@ -140,7 +159,7 @@ export interface NegocioPublico {
     duracionMin: number;
     precio: string | null;
   }[];
-  /** Se habilita con la integración de Mercado Pago (CU 8). */
+  /** Mercado Pago configurado; además, el servicio tiene que tener precio. */
   pagoEnLinea: boolean;
 }
 
@@ -168,9 +187,13 @@ function fechaInvalida(mensaje: string): BadRequestException {
 /** Formulario público de reserva (CU 7): consulta sin sesión. */
 @Injectable()
 export class ReservaPublicaService {
+  private readonly logger = new Logger(ReservaPublicaService.name);
+
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly consentimiento: ConsentimientoService,
+    @Inject(MERCADO_PAGO) private readonly mp: MercadoPagoCliente,
+    private readonly config: ConfigService,
   ) {}
 
   /** Cláusula vigente para clientes, con el nombre del negocio (CU 7 paso 7, RF-76). */
@@ -214,13 +237,9 @@ export class ReservaPublicaService {
         },
       ]);
     }
-    if (datos.metodoPago === MetodoPago.MERCADO_PAGO) {
-      // Hasta la integración con Mercado Pago (CU 8), solo efectivo (CP-S4-37).
-      throw new ConflictException({
-        message:
-          'El pago en línea no está disponible en este momento. Podés reservar y pagar en efectivo.',
-        motivo: 'PAGO_EN_LINEA_NO_DISPONIBLE',
-      });
+    const enLinea = datos.metodoPago === MetodoPago.MERCADO_PAGO;
+    if (enLinea && !this.mp.configurado()) {
+      throw PAGO_EN_LINEA_NO_DISPONIBLE();
     }
     const nombre = (datos.nombre as string).trim();
     const telefono = normalizarTelefono(datos.telefono) as string;
@@ -236,6 +255,10 @@ export class ReservaPublicaService {
         throw invalido([
           { campo: 'servicioId', mensaje: 'El servicio elegido no existe' },
         ]);
+      }
+      // Sin precio no hay nada que cobrar en línea (CP-S4-29).
+      if (enLinea && !(Number(servicio.precio) > 0)) {
+        throw PAGO_EN_LINEA_NO_DISPONIBLE();
       }
       // Se registra la versión que el cliente vio, aunque ya haya otra (RNF-15).
       const politica = await em.findOneBy(PoliticaPrivacidad, {
@@ -290,8 +313,12 @@ export class ReservaPublicaService {
           fecha,
           horaInicio,
           horaFin: aHora(rangoDelTurno(horaInicio, servicio.duracionMin).fin),
-          // CU 8 (2s): en efectivo, el turno se confirma de inmediato.
-          estado: EstadoTurno.CONFIRMADO,
+          // CU 8 (2s): en efectivo, el turno se confirma de inmediato. En línea,
+          // queda pendiente y retiene el horario hasta el resultado del pago.
+          estado: enLinea ? EstadoTurno.PENDIENTE_PAGO : EstadoTurno.CONFIRMADO,
+          retenidoHasta: enLinea
+            ? new Date(Date.now() + RETENCION_MIN * 60_000)
+            : null,
           canal: Canal.WEB,
           notaCliente: textoOpcional(datos.nota),
           nombreInformado: nombre,
@@ -301,10 +328,13 @@ export class ReservaPublicaService {
         em.create(Pago, {
           turnoId: turno.id,
           monto: servicio.precio,
-          metodo: MetodoPago.EFECTIVO,
+          metodo: enLinea ? MetodoPago.MERCADO_PAGO : MetodoPago.EFECTIVO,
           estado: EstadoPago.PENDIENTE,
         }),
       );
+      const urlPago = enLinea
+        ? await this.iniciarPago(em, negocio, servicio, turno, pago)
+        : undefined;
 
       return {
         reservaId: turno.id,
@@ -315,8 +345,42 @@ export class ReservaPublicaService {
         horaInicio: turno.horaInicio.slice(0, 5),
         horaFin: turno.horaFin.slice(0, 5),
         servicio: servicio.nombre,
+        ...(urlPago ? { urlPago } : {}),
       };
     });
+  }
+
+  /**
+   * Crea el pago en Mercado Pago (CU 8, paso 2) dentro de la transacción de la
+   * reserva: si Mercado Pago no responde, no queda nada guardado y se ofrece
+   * efectivo, sin detalles técnicos (CP-S4-37).
+   */
+  private async iniciarPago(
+    em: EntityManager,
+    negocio: Negocio,
+    servicio: Servicio,
+    turno: Turno,
+    pago: Pago,
+  ): Promise<string> {
+    const frontend =
+      this.config.get<string>('FRONTEND_URL') ?? 'http://localhost:5173';
+    let preferencia;
+    try {
+      preferencia = await this.mp.crearPreferencia({
+        titulo: `${servicio.nombre} - ${negocio.nombre}`.slice(0, 250),
+        monto: Number(servicio.precio),
+        referencia: pago.id,
+        vence: turno.retenidoHasta as Date,
+        urlVuelta: `${frontend.replace(/\/$/, '')}/reservar/${negocio.id}/resultado?reserva=${turno.id}`,
+      });
+    } catch (error) {
+      this.logger.error(
+        `No se pudo crear el pago en Mercado Pago: ${String(error)}`,
+      );
+      throw PAGO_EN_LINEA_NO_DISPONIBLE();
+    }
+    await em.update(Pago, pago.id, { idPreferenciaMp: preferencia.id });
+    return preferencia.urlPago;
   }
 
   /** CU 7 (4a): si el horario ya no está libre, se informa con la lista actualizada. */
@@ -409,7 +473,7 @@ export class ReservaPublicaService {
         duracionMin: servicio.duracionMin,
         precio: servicio.precio,
       })),
-      pagoEnLinea: false,
+      pagoEnLinea: this.mp.configurado(),
     };
   }
 

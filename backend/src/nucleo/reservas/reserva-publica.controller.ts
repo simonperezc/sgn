@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { LIMITE_RESERVAS, LimitePeticionesGuard } from './limite-peticiones';
+import { PagosService } from '../pagos/pagos.service';
 import { ReservaPublicaService } from './reserva-publica.service';
 import type { DatosReserva } from './reserva-publica.service';
 
@@ -21,7 +22,10 @@ import type { DatosReserva } from './reserva-publica.service';
 @Controller('publico/negocios/:negocioId')
 @UseGuards(LimitePeticionesGuard)
 export class ReservaPublicaController {
-  constructor(private readonly reservas: ReservaPublicaService) {}
+  constructor(
+    private readonly reservas: ReservaPublicaService,
+    private readonly pagos: PagosService,
+  ) {}
 
   @Get()
   negocio(@Param('negocioId') negocioId: string) {
@@ -57,5 +61,18 @@ export class ReservaPublicaController {
     @Body() datos: DatosReserva = {},
   ) {
     return this.reservas.reservar(negocioId, datos ?? {});
+  }
+
+  /**
+   * Estado de una reserva, para la página de vuelta de Mercado Pago. Con
+   * payment_id (lo agrega Mercado Pago al volver) se consulta el pago antes.
+   */
+  @Get('reservas/:reservaId')
+  estadoReserva(
+    @Param('negocioId') negocioId: string,
+    @Param('reservaId') reservaId: string,
+    @Query('payment_id') idPagoMp: unknown,
+  ) {
+    return this.pagos.estadoReserva(negocioId, reservaId, idPagoMp);
   }
 }
