@@ -139,7 +139,15 @@ export default function Agenda({ idToken, negocioId, onSesionVencida }: Props) {
                   {turno.cliente.nombre}
                 </Link>{' '}
                 · {turno.servicio.nombre}
+                {turno.canal === 'WEB' && <span className="etiqueta"> · Reserva web</span>}
                 {cancelado && <span className="etiqueta"> Cancelado</span>}
+                {turno.nombreInformado && turno.nombreInformado !== turno.cliente.nombre && (
+                  <span className="detalle-turno">Reservó como: {turno.nombreInformado}</span>
+                )}
+                {/* RF-30: la nota del cliente se muestra como texto, nunca como HTML (CP-S4-13). */}
+                {turno.notaCliente && (
+                  <span className="detalle-turno">Nota: {turno.notaCliente}</span>
+                )}
               </span>
               {!cancelado &&
                 (aCancelar === turno.id ? (
