@@ -6,6 +6,11 @@ describe('Normalización de teléfonos (RF-89, RF-91)', () => {
     expect(normalizarTelefono('+598 99 123 456')).toBe('+59899123456');
   });
 
+  it('CP-S4-25: en la reserva web, "099 123 456" se reconoce como el cliente registrado con +59899123456', () => {
+    const registrado = '+59899123456';
+    expect(normalizarTelefono('099 123 456')).toBe(registrado);
+  });
+
   it.each([
     ['099-123-456', '+59899123456'],
     ['00598 99 123 456', '+59899123456'],

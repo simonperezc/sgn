@@ -1,20 +1,27 @@
 import {
+  Check,
   Column,
   Entity,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { Cliente } from '../../nucleo/entities/cliente.entity';
 import { Usuario } from '../../nucleo/entities/usuario.entity';
 import { EstadoConsentimiento } from './estado-consentimiento';
 import { PoliticaPrivacidad } from './politica-privacidad.entity';
 
 /**
  * Consentimiento otorgado (RF-80): versión de la política aceptada, fecha y hora
- * y estado. Se crea antes del registro en Cognito, sin usuario, y se vincula al
- * usuario cuando se crea su perfil local.
+ * y estado. El de un usuario se crea antes del registro en Cognito, sin usuario,
+ * y se vincula cuando se crea su perfil local. El de un cliente se guarda junto
+ * con su reserva (CU 7). Nunca es de los dos a la vez.
  */
 @Entity('consentimiento_informado')
+@Check(
+  'chk_consentimiento_titular',
+  `"usuario_id" IS NULL OR "cliente_id" IS NULL`,
+)
 export class ConsentimientoInformado {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -35,6 +42,13 @@ export class ConsentimientoInformado {
   @ManyToOne(() => Usuario, { nullable: true, onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'usuario_id' })
   usuario: Usuario | null;
+
+  @Column({ name: 'cliente_id', type: 'uuid', nullable: true })
+  clienteId: string | null;
+
+  @ManyToOne(() => Cliente, { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'cliente_id' })
+  cliente: Cliente | null;
 
   @Column({
     type: 'enum',

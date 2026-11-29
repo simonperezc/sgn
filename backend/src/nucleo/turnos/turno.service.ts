@@ -45,6 +45,8 @@ export interface TurnoVista {
   estado: EstadoTurno;
   canal: Canal;
   notaCliente: string | null;
+  /** Nombre que escribió el cliente en la reserva web (puede diferir de su ficha). */
+  nombreInformado: string | null;
   cliente: { id: string; nombre: string; telefono: string };
   servicio: { id: string; nombre: string; duracionMin: number };
 }
@@ -61,6 +63,7 @@ function aVista(turno: Turno): TurnoVista {
     estado: turno.estado,
     canal: turno.canal,
     notaCliente: turno.notaCliente,
+    nombreInformado: turno.nombreInformado,
     cliente: {
       id: turno.cliente.id,
       nombre: turno.cliente.nombre,
