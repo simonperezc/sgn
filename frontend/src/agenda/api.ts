@@ -15,7 +15,10 @@ export interface Turno {
   horaInicio: string
   horaFin: string
   estado: EstadoTurno
+  canal: 'MANUAL' | 'WEB' | 'TELEGRAM'
   notaCliente: string | null
+  /** Nombre que escribió el cliente al reservar por la web. */
+  nombreInformado: string | null
   cliente: ClienteResumen
   servicio: { id: string; nombre: string; duracionMin: number }
 }

@@ -78,3 +78,87 @@ export function obtenerDisponibilidad(
   const consulta = new URLSearchParams({ servicioId, fecha })
   return pedir<Disponibilidad>(`${ruta(negocioId)}/disponibilidad?${consulta}`)
 }
+
+/** Cláusula de consentimiento para clientes, con el nombre del negocio (CU 7, paso 7). */
+export interface PoliticaCliente {
+  id: string
+  version: string
+  texto: string
+}
+
+export type MetodoPago = 'EFECTIVO' | 'MERCADO_PAGO'
+
+export interface DatosReserva {
+  servicioId: string
+  fecha: string
+  horaInicio: string
+  nombre: string
+  telefono: string
+  nota?: string
+  /** Versión de la cláusula que el cliente aceptó. */
+  politicaId: string
+  metodoPago: MetodoPago
+}
+
+export interface ReservaCreada {
+  reservaId: string
+  estado: 'CONFIRMADO' | 'PENDIENTE_PAGO'
+  metodoPago: MetodoPago
+  estadoPago: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO'
+  fecha: string
+  horaInicio: string
+  horaFin: string
+  servicio: string
+}
+
+/** El backend no tomó la reserva; trae el motivo y, si aplica, qué corregir. */
+export class ReservaRechazadaError extends Error {
+  readonly status: number
+  readonly motivo?: string
+  readonly campos: { campo: string; mensaje: string }[]
+  /** CU 7 (4a): horarios libres actualizados cuando el elegido se ocupó. */
+  readonly horarios?: string[]
+
+  constructor(
+    status: number,
+    mensaje: string,
+    detalle: { motivo?: string; campos?: { campo: string; mensaje: string }[]; horarios?: string[] },
+  ) {
+    super(mensaje)
+    this.status = status
+    this.motivo = detalle.motivo
+    this.campos = detalle.campos ?? []
+    this.horarios = detalle.horarios
+  }
+}
+
+export function obtenerPolitica(negocioId: string): Promise<PoliticaCliente> {
+  return pedir<PoliticaCliente>(`${ruta(negocioId)}/politica`)
+}
+
+export async function reservar(negocioId: string, datos: DatosReserva): Promise<ReservaCreada> {
+  let respuesta: Response
+  try {
+    respuesta = await fetch(`${ruta(negocioId)}/reservas`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datos),
+    })
+  } catch {
+    throw new Error(ERROR_GENERAL)
+  }
+  if (respuesta.ok) {
+    return (await respuesta.json()) as ReservaCreada
+  }
+  const cuerpo = (await respuesta.json().catch(() => ({}))) as {
+    message?: unknown
+    motivo?: string
+    campos?: { campo: string; mensaje: string }[]
+    horarios?: string[]
+  }
+  if (respuesta.status >= 500) {
+    throw new Error(ERROR_GENERAL)
+  }
+  const mensaje = typeof cuerpo.message === 'string' ? cuerpo.message : ERROR_GENERAL
+  throw new ReservaRechazadaError(respuesta.status, mensaje, cuerpo)
+}

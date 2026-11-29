@@ -311,3 +311,9 @@
   padding: 6px 14px;
   font: inherit;
 }
+
+.detalle-turno {
+  display: block;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
