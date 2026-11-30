@@ -37,6 +37,8 @@ export interface Servicio {
   id: string
   nombre: string
   duracionMin: number
+  /** Pesos uruguayos ("1500.00"); nulo si no tiene precio. */
+  precio: string | null
 }
 
 export type DatosNegocio = Pick<
@@ -208,6 +210,8 @@ export async function listarServicios(
 export interface DatosServicio {
   nombre: string
   duracionMin: number | null
+  /** Vacío (null) = sin precio; sin precio no se puede pagar en línea. */
+  precio: number | null
 }
 
 export async function guardarServicio(

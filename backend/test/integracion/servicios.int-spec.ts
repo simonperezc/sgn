@@ -273,4 +273,49 @@ describe('Datos del negocio y servicios (CU 4)', () => {
       .set('Authorization', auth(IAM_B))
       .expect(403);
   });
+
+  it('el precio es opcional: se carga, se edita, se borra y se muestra en el formulario público', async () => {
+    const creado = await api()
+      .post(rutaServicios())
+      .set('Authorization', auth())
+      .send({ nombre: 'Limpieza', duracionMin: 45, precio: 2800.5 })
+      .expect(201);
+    const servicio = creado.body as ServicioRespuesta & {
+      precio: string | null;
+    };
+    expect(servicio.precio).toBe('2800.50');
+
+    const publico = await api()
+      .get(`/publico/negocios/${negocio.id}`)
+      .expect(200);
+    expect(
+      (
+        publico.body as { servicios: { id: string; precio: string | null }[] }
+      ).servicios.find((s) => s.id === servicio.id)?.precio,
+    ).toBe('2800.50');
+
+    const editado = await api()
+      .patch(`${rutaServicios()}/${servicio.id}`)
+      .set('Authorization', auth())
+      .send({ precio: 3000 })
+      .expect(200);
+    expect((editado.body as { precio: string }).precio).toBe('3000.00');
+
+    // Sin precio: sigue siendo válido, pero solo se puede pagar en efectivo.
+    const sinPrecio = await api()
+      .patch(`${rutaServicios()}/${servicio.id}`)
+      .set('Authorization', auth())
+      .send({ precio: null })
+      .expect(200);
+    expect((sinPrecio.body as { precio: string | null }).precio).toBeNull();
+
+    const invalido = await api()
+      .post(rutaServicios())
+      .set('Authorization', auth())
+      .send({ nombre: 'Otro', duracionMin: 30, precio: -5 })
+      .expect(400);
+    expect((invalido.body as { campos: { campo: string }[] }).campos).toEqual([
+      expect.objectContaining({ campo: 'precio' }),
+    ]);
+  });
 });

@@ -9,6 +9,7 @@ import {
   OperacionRechazadaError,
   type Servicio,
 } from './api'
+import { precio as formatoPrecio } from '../reserva/formato'
 import type { Errores } from './validacion'
 
 interface Props {
@@ -25,6 +26,7 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
   const [editando, setEditando] = useState<Servicio | null>(null)
   const [nombre, setNombre] = useState('')
   const [duracion, setDuracion] = useState('')
+  const [precio, setPrecio] = useState('')
   const [errores, setErrores] = useState<Errores>({})
   const [aEliminar, setAEliminar] = useState<string | null>(null)
 
@@ -63,6 +65,7 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
     setEditando(null)
     setNombre('')
     setDuracion('')
+    setPrecio('')
     setErrores({})
   }
 
@@ -73,7 +76,11 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
       const guardado = await guardarServicio(
         idToken,
         negocioId,
-        { nombre, duracionMin: duracion === '' ? null : Number(duracion) },
+        {
+          nombre,
+          duracionMin: duracion === '' ? null : Number(duracion),
+          precio: precio.trim() === '' ? null : Number(precio.replace(',', '.')),
+        },
         editando?.id,
       )
       setServicios((actuales) =>
@@ -126,6 +133,19 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
             <span role="alert" className="error">{errores.duracionMin}</span>
           )}
         </label>
+        <label>
+          Precio en pesos (opcional)
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            inputMode="decimal"
+            value={precio}
+            onChange={(e) => setPrecio(e.target.value)}
+          />
+          <span className="detalle">Sin precio, tus clientes solo pueden pagar en efectivo.</span>
+          {errores.precio && <span role="alert" className="error">{errores.precio}</span>}
+        </label>
         {errores.general && <span role="alert" className="error">{errores.general}</span>}
         <div className="acciones">
           <button type="submit">{editando ? 'Guardar cambios' : 'Agregar servicio'}</button>
@@ -143,6 +163,7 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
           <li key={servicio.id}>
             <span>
               <strong>{servicio.nombre}</strong> · {servicio.duracionMin} min
+              {servicio.precio !== null && ` · ${formatoPrecio(servicio.precio)}`}
             </span>
             {aEliminar === servicio.id ? (
               <span className="acciones">
@@ -157,6 +178,7 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
                     setEditando(servicio)
                     setNombre(servicio.nombre)
                     setDuracion(String(servicio.duracionMin))
+                    setPrecio(servicio.precio === null ? '' : String(Number(servicio.precio)))
                     setErrores({})
                   }}
                 >
