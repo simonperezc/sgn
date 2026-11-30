@@ -29,16 +29,33 @@ export interface ClienteVista {
   notas: string | null;
 }
 
+export interface TurnoDeFicha {
+  id: string;
+  fecha: string;
+  horaInicio: string;
+  servicio: string;
+  estado: EstadoTurno;
+  resultado: ResultadoTurno | null;
+  notaCierre: string | null;
+}
+
 export interface FichaCliente extends ClienteVista {
-  historial: {
-    id: string;
-    fecha: string;
-    horaInicio: string;
-    servicio: string;
-    estado: EstadoTurno;
-    resultado: ResultadoTurno | null;
-    notaCierre: string | null;
-  }[];
+  /** Turnos confirmados o pendientes de pago todavía sin cerrar, del más próximo al más lejano. */
+  proximos: TurnoDeFicha[];
+  /** Turnos cerrados, con resultado y nota (RF-88), del más reciente al más antiguo. */
+  historial: TurnoDeFicha[];
+}
+
+function aTurnoDeFicha(turno: Turno): TurnoDeFicha {
+  return {
+    id: turno.id,
+    fecha: turno.fecha,
+    horaInicio: turno.horaInicio.slice(0, 5),
+    servicio: turno.servicio.nombre,
+    estado: turno.estado,
+    resultado: turno.resultado,
+    notaCierre: turno.notaCierre,
+  };
 }
 
 function aVista(cliente: Cliente): ClienteVista {
@@ -86,7 +103,10 @@ export class FichaClienteService {
     });
   }
 
-  /** Ficha con el historial de turnos del cliente (RF-43), del más reciente al más antiguo. */
+  /**
+   * Ficha del cliente (RF-43): próximos turnos sin cerrar e historial de turnos
+   * cerrados con su resultado y nota (CU 22 1s, RF-88). Sin cancelados.
+   */
   async ficha(negocioId: string, clienteId: string): Promise<FichaCliente> {
     const em = this.dataSource.manager;
     const cliente = await this.buscar(em, negocioId, clienteId);
@@ -97,15 +117,13 @@ export class FichaClienteService {
     });
     return {
       ...aVista(cliente),
-      historial: turnos.map((turno) => ({
-        id: turno.id,
-        fecha: turno.fecha,
-        horaInicio: turno.horaInicio.slice(0, 5),
-        servicio: turno.servicio.nombre,
-        estado: turno.estado,
-        resultado: turno.resultado,
-        notaCierre: turno.notaCierre,
-      })),
+      proximos: turnos
+        .filter((turno) => turno.resultado === null)
+        .reverse()
+        .map(aTurnoDeFicha),
+      historial: turnos
+        .filter((turno) => turno.resultado !== null)
+        .map(aTurnoDeFicha),
     };
   }
 

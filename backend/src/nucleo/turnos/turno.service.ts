@@ -7,7 +7,13 @@ import {
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, QueryFailedError } from 'typeorm';
 import { Cliente } from '../entities/cliente.entity';
-import { Canal, EstadoPago, EstadoTurno, MetodoPago } from '../entities/enums';
+import {
+  Canal,
+  EstadoPago,
+  EstadoTurno,
+  MetodoPago,
+  ResultadoTurno,
+} from '../entities/enums';
 import { Pago } from '../entities/pago.entity';
 import { Negocio } from '../entities/negocio.entity';
 import { Servicio } from '../entities/servicio.entity';
@@ -56,12 +62,16 @@ export interface TurnoVista {
    * pago a devolver.
    */
   pago: { metodo: MetodoPago; estado: EstadoPago } | null;
+  /** Cierre (CU 22): nulo hasta que se cierra. */
+  resultado: ResultadoTurno | null;
+  notaCierre: string | null;
+  fechaCierre: Date | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_NOTA = 500;
 
-function aVista(turno: Turno, pago?: Pago | null): TurnoVista {
+export function aVista(turno: Turno, pago?: Pago | null): TurnoVista {
   return {
     id: turno.id,
     fecha: turno.fecha,
@@ -82,6 +92,9 @@ function aVista(turno: Turno, pago?: Pago | null): TurnoVista {
       duracionMin: turno.servicio.duracionMin,
     },
     pago: pago ? { metodo: pago.metodo, estado: pago.estado } : null,
+    resultado: turno.resultado,
+    notaCierre: turno.notaCierre,
+    fechaCierre: turno.fechaCierre,
   };
 }
 
@@ -317,7 +330,8 @@ export class TurnoService {
     return this.vista(turnoId);
   }
 
-  private async vista(id: string): Promise<TurnoVista> {
+  /** Vista de un turno con su pago (también la usa el cierre). */
+  async vista(id: string): Promise<TurnoVista> {
     const turno = await this.dataSource.getRepository(Turno).findOneOrFail({
       where: { id },
       relations: { cliente: true, servicio: true },
@@ -343,6 +357,10 @@ export class TurnoService {
     }
     if (turno.estado === EstadoTurno.CANCELADO) {
       throw new ConflictException('El turno ya está cancelado');
+    }
+    // Un turno cerrado ya forma parte del historial: no se edita ni se cancela.
+    if (turno.resultado !== null) {
+      throw new ConflictException('El turno ya está cerrado');
     }
     return turno;
   }
