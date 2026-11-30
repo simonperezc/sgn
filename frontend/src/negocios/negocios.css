@@ -317,3 +317,17 @@
   font-size: 0.9em;
   overflow-wrap: anywhere;
 }
+
+.cierre-turno {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.opcion-resultado {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}

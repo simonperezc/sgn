@@ -4,6 +4,7 @@ import { SesionVencidaError } from '../auth/api'
 import { listarServicios, OperacionRechazadaError, type Servicio } from '../negocios/api'
 import { cancelarTurno, estadoDePago, listarTurnos, type Turno } from './api'
 import { fechaLarga, hoy, sumarDias } from './fechas'
+import AccionesCierre from './AccionesCierre'
 import TurnoForm from './TurnoForm'
 
 interface Props {
@@ -16,7 +17,7 @@ type Modo = { tipo: 'nuevo' } | { tipo: 'editar'; turno: Turno } | null
 
 const ERROR_GENERAL = 'No pudimos cargar la agenda. Probá de nuevo en unos minutos.'
 
-/** Agenda diaria del negocio: alta, edición y cancelación (CU 5 y 6). */
+/** Agenda diaria del negocio: alta, edición y cancelación (CU 5 y 6), cierre y cobro (CU 22). */
 export default function Agenda({ idToken, negocioId, onSesionVencida }: Props) {
   const [fecha, setFecha] = useState(hoy())
   const [turnos, setTurnos] = useState<Turno[] | null>(null)
@@ -128,6 +129,7 @@ export default function Agenda({ idToken, negocioId, onSesionVencida }: Props) {
       <ul className="lista">
         {turnos?.map((turno) => {
           const cancelado = turno.estado === 'CANCELADO'
+          const cerrado = turno.resultado !== null
           return (
             <li key={turno.id} className={cancelado ? 'turno-cancelado' : undefined}>
               <span>
@@ -150,7 +152,20 @@ export default function Agenda({ idToken, negocioId, onSesionVencida }: Props) {
                   <span className="detalle-turno">Nota: {turno.notaCliente}</span>
                 )}
               </span>
+              <AccionesCierre
+                idToken={idToken}
+                negocioId={negocioId}
+                turno={turno}
+                onSesionVencida={onSesionVencida}
+                onActualizado={(actualizado) =>
+                  setTurnos((actuales) =>
+                    (actuales ?? []).map((t) => (t.id === actualizado.id ? actualizado : t)),
+                  )
+                }
+              />
+              {/* Un turno cerrado ya es historial: no se edita ni se cancela. */}
               {!cancelado &&
+                !cerrado &&
                 (aCancelar === turno.id ? (
                   <span className="acciones">
                     ¿Cancelar este turno?

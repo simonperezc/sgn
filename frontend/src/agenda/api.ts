@@ -23,7 +23,13 @@ export interface Turno {
   pago: { metodo: 'EFECTIVO' | 'MERCADO_PAGO'; estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' } | null
   cliente: ClienteResumen
   servicio: { id: string; nombre: string; duracionMin: number }
+  /** Cierre (CU 22): nulo hasta que se cierra. */
+  resultado: ResultadoTurno | null
+  notaCierre: string | null
+  fechaCierre: string | null
 }
+
+export type ResultadoTurno = 'REALIZADO' | 'NO_ASISTIO'
 
 export interface DatosTurno {
   clienteId?: string
@@ -111,4 +117,87 @@ export function estadoDePago(turno: Turno): string {
   }
   if (pago.estado === 'RECHAZADO') return 'Pago rechazado'
   return pago.metodo === 'EFECTIVO' ? 'Pendiente (efectivo)' : 'Pago en línea pendiente'
+}
+
+async function enviar(
+  idToken: string,
+  url: string,
+  metodo: 'POST' | 'PATCH',
+  datos: Record<string, unknown>,
+): Promise<Turno> {
+  const respuesta = await fetch(url, {
+    method: metodo,
+    headers: cabeceras(idToken),
+    body: JSON.stringify(datos),
+  })
+  if (!respuesta.ok) {
+    throw await errorDe(respuesta)
+  }
+  return (await respuesta.json()) as Turno
+}
+
+/** CU 22: cierre con resultado y nota opcional (RF-86, RF-87). */
+export function cerrarTurno(
+  idToken: string,
+  negocioId: string,
+  turnoId: string,
+  datos: { resultado: ResultadoTurno; nota?: string },
+): Promise<Turno> {
+  return enviar(idToken, `${ruta(negocioId)}/${turnoId}/cierre`, 'POST', datos)
+}
+
+/** CU 22 (1b): de un turno cerrado solo se edita la nota. */
+export function editarNotaCierre(
+  idToken: string,
+  negocioId: string,
+  turnoId: string,
+  nota: string,
+): Promise<Turno> {
+  return enviar(idToken, `${ruta(negocioId)}/${turnoId}/cierre`, 'PATCH', { nota })
+}
+
+/** Cobro en efectivo; sin monto, se usa el del pago o el precio del servicio. */
+export function registrarCobro(
+  idToken: string,
+  negocioId: string,
+  turnoId: string,
+  monto?: number,
+): Promise<Turno> {
+  return enviar(
+    idToken,
+    `${ruta(negocioId)}/${turnoId}/cobro`,
+    'POST',
+    monto === undefined ? {} : { monto },
+  )
+}
+
+export async function listarPendientesCierre(idToken: string, negocioId: string): Promise<Turno[]> {
+  const respuesta = await fetch(`${ruta(negocioId)}/pendientes-cierre`, {
+    headers: cabeceras(idToken),
+  })
+  if (!respuesta.ok) {
+    throw await errorDe(respuesta)
+  }
+  return (await respuesta.json()) as Turno[]
+}
+
+/** Se puede cerrar desde la hora de inicio (igual que el backend). */
+export function yaEmpezo(turno: Turno, ahora = new Date()): boolean {
+  const fecha = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`
+  const hora = `${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`
+  return turno.fecha < fecha || (turno.fecha === fecha && turno.horaInicio <= hora)
+}
+
+/** Se puede registrar el cobro en efectivo: confirmado y sin cobrar ni pagar en línea. */
+export function esCobrable(turno: Turno): boolean {
+  return (
+    turno.estado === 'CONFIRMADO' &&
+    turno.resultado !== 'NO_ASISTIO' &&
+    (turno.pago === null || (turno.pago.metodo === 'EFECTIVO' && turno.pago.estado === 'PENDIENTE'))
+  )
+}
+
+export const NOMBRE_RESULTADO: Record<ResultadoTurno, string> = {
+  REALIZADO: 'Realizado',
+  NO_ASISTIO: 'No asistió',
 }

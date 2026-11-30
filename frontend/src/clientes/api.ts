@@ -20,6 +20,9 @@ export interface TurnoHistorial {
 }
 
 export interface FichaCliente extends Cliente {
+  /** Turnos sin cerrar, del más próximo al más lejano. */
+  proximos: TurnoHistorial[]
+  /** Turnos cerrados con resultado y nota (RF-88), del más reciente al más antiguo. */
   historial: TurnoHistorial[]
 }
 
