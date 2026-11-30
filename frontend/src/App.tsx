@@ -12,6 +12,7 @@ import ClausulaConsentimiento from './consentimiento/ClausulaConsentimiento'
 import PaginaInicial from './inicio/PaginaInicial'
 import AreaNegocios from './negocios/AreaNegocios'
 import Reserva from './reserva/Reserva'
+import ResultadoPago from './reserva/ResultadoPago'
 import {
   borrarConsentimientoPendiente,
   guardarConsentimientoPendiente,
@@ -82,6 +83,7 @@ export default function App() {
     return (
       <Routes>
         <Route path="/reservar/:negocioId" element={<Reserva />} />
+        <Route path="/reservar/:negocioId/resultado" element={<ResultadoPago />} />
       </Routes>
     )
   }

@@ -34,7 +34,7 @@ type Horarios = { clave: string } & (
   | { error: string; datos?: undefined }
 )
 
-type Paso = 1 | 2 | 3 | 'confirmada' | 'rechazada'
+type Paso = 1 | 2 | 3 | 'confirmada' | 'rechazada' | 'redirigiendo'
 
 const DATOS_VACIOS: DatosCliente = { nombre: '', telefono: '', nota: '' }
 
@@ -186,11 +186,22 @@ export default function Reserva() {
         politicaId: politica.id,
         metodoPago: metodo,
       })
+      if (creada.urlPago) {
+        // CU 8 (paso 2): el cliente paga en el checkout de Mercado Pago y vuelve
+        // a la página de resultado, que consulta el estado de la reserva.
+        setPaso('redirigiendo')
+        window.location.assign(creada.urlPago)
+        return
+      }
       setReserva(creada)
       setPaso('confirmada')
     } catch (error) {
       if (!(error instanceof ReservaRechazadaError)) {
         setErrorPago((error as Error).message)
+      } else if (error.motivo === 'PAGO_EN_LINEA_NO_DISPONIBLE') {
+        // CP-S4-37: se informa sin detalles técnicos y se ofrece efectivo.
+        setMetodo('EFECTIVO')
+        setErrorPago(error.message)
       } else if (error.motivo === 'HORARIO_NO_DISPONIBLE') {
         // CU 7 (4a): vuelve al paso 1 con la lista de horarios actualizada.
         if (clave && error.horarios) {
@@ -214,6 +225,18 @@ export default function Reserva() {
     }
   }
 
+  if (paso === 'redirigiendo') {
+    return (
+      <main className="area reserva">
+        {cabecera}
+        <p role="status">Te estamos llevando a Mercado Pago para pagar…</p>
+      </main>
+    )
+  }
+
+  // En línea solo si Mercado Pago está configurado y el servicio tiene precio.
+  const enLineaPosible = negocio.pagoEnLinea && Number(servicio?.precio) > 0
+
   if ((paso === 2 || paso === 3) && servicio && horario) {
     const resumen = <ResumenReserva fecha={fecha} horario={horario} servicio={servicio.nombre} />
     return (
@@ -231,7 +254,7 @@ export default function Reserva() {
             onVolver={() => setPaso(1)}
             onAceptar={(aceptada) => {
               setPolitica(aceptada)
-              setMetodo(negocio.pagoEnLinea ? metodo : 'EFECTIVO')
+              setMetodo(enLineaPosible ? metodo : 'EFECTIVO')
               setErrorPago(null)
               setPaso(3)
             }}
@@ -242,7 +265,12 @@ export default function Reserva() {
           />
         ) : (
           <PasoPago
-            pagoEnLinea={negocio.pagoEnLinea}
+            pagoEnLinea={enLineaPosible}
+            motivoSinEnLinea={
+              negocio.pagoEnLinea
+                ? 'Este servicio no tiene precio para pagar en línea.'
+                : 'No disponible por el momento.'
+            }
             metodo={metodo}
             precio={precio(servicio.precio)}
             enviando={enviando}
