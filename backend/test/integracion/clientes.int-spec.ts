@@ -24,6 +24,7 @@ interface ClienteRespuesta {
 }
 
 interface FichaRespuesta extends ClienteRespuesta {
+  proximos: { fecha: string; servicio: string }[];
   historial: { fecha: string; servicio: string }[];
 }
 
@@ -152,10 +153,14 @@ describe('Clientes del negocio (CU 11)', () => {
       .set('Authorization', auth())
       .expect(200);
 
-    expect((respuesta.body as FichaRespuesta).historial).toMatchObject([
-      { fecha: '2090-01-09', servicio: 'Consulta' },
+    // Sprint 4 (CU 22): los turnos sin cerrar van en "próximos" (del más
+    // cercano al más lejano) y el historial queda para los cerrados (RF-88).
+    const ficha = respuesta.body as FichaRespuesta;
+    expect(ficha.proximos).toMatchObject([
       { fecha: '2090-01-02', servicio: 'Consulta' },
+      { fecha: '2090-01-09', servicio: 'Consulta' },
     ]);
+    expect(ficha.historial).toEqual([]);
   });
 
   it('CP-S3-49: un cliente sin turnos tiene el historial vacío', async () => {
@@ -167,6 +172,7 @@ describe('Clientes del negocio (CU 11)', () => {
       .expect(200);
 
     expect((respuesta.body as FichaRespuesta).historial).toEqual([]);
+    expect((respuesta.body as FichaRespuesta).proximos).toEqual([]);
   });
 
   it('CP-S3-50: guarda la nota y los datos de contacto', async () => {

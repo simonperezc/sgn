@@ -16,13 +16,24 @@ import {
   NegocioAccesoGuard,
   NegocioActual,
 } from '../negocios/negocio-acceso.guard';
+import { CierreService } from './cierre.service';
+import type { DatosCierre } from './cierre.service';
 import { TurnoService } from './turno.service';
 import type { DatosTurno } from './turno.service';
 
 @Controller('negocios/:negocioId/turnos')
 @UseGuards(CognitoAuthGuard, NegocioAccesoGuard)
 export class TurnoController {
-  constructor(private readonly turnos: TurnoService) {}
+  constructor(
+    private readonly turnos: TurnoService,
+    private readonly cierres: CierreService,
+  ) {}
+
+  /** Antes de ':turnoId' para que no se tome como un id. */
+  @Get('pendientes-cierre')
+  pendientesDeCierre(@NegocioActual() negocio: Negocio) {
+    return this.cierres.pendientes(negocio.id);
+  }
 
   @Get()
   listar(@NegocioActual() negocio: Negocio, @Query('fecha') fecha?: string) {
@@ -50,5 +61,37 @@ export class TurnoController {
     @Param('turnoId', ParseUUIDPipe) turnoId: string,
   ) {
     return this.turnos.cancelar(negocio, turnoId);
+  }
+
+  /** CU 22: cerrar con resultado y nota opcional. */
+  @Post(':turnoId/cierre')
+  @HttpCode(200)
+  cerrar(
+    @NegocioActual() negocio: Negocio,
+    @Param('turnoId', ParseUUIDPipe) turnoId: string,
+    @Body() datos: DatosCierre = {},
+  ) {
+    return this.cierres.cerrar(negocio, turnoId, datos ?? {});
+  }
+
+  /** CU 22 (1b): solo la nota de un turno cerrado. */
+  @Patch(':turnoId/cierre')
+  editarNotaDeCierre(
+    @NegocioActual() negocio: Negocio,
+    @Param('turnoId', ParseUUIDPipe) turnoId: string,
+    @Body() datos: DatosCierre = {},
+  ) {
+    return this.cierres.editarNota(negocio, turnoId, datos ?? {});
+  }
+
+  /** Cobro en efectivo registrado desde el turno, con su ingreso. */
+  @Post(':turnoId/cobro')
+  @HttpCode(200)
+  cobrar(
+    @NegocioActual() negocio: Negocio,
+    @Param('turnoId', ParseUUIDPipe) turnoId: string,
+    @Body() datos: DatosCierre = {},
+  ) {
+    return this.cierres.cobrar(negocio, turnoId, datos ?? {});
   }
 }

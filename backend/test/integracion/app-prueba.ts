@@ -16,6 +16,7 @@ import { ClienteService } from '../../src/nucleo/cliente.service';
 import { FichaClienteService } from '../../src/nucleo/clientes/ficha-cliente.service';
 import { Cliente } from '../../src/nucleo/entities/cliente.entity';
 import { TurnoController } from '../../src/nucleo/turnos/turno.controller';
+import { CierreService } from '../../src/nucleo/turnos/cierre.service';
 import { TurnoService } from '../../src/nucleo/turnos/turno.service';
 import { NegocioFoto } from '../../src/nucleo/entities/negocio-foto.entity';
 import { Negocio } from '../../src/nucleo/entities/negocio.entity';
@@ -79,6 +80,7 @@ export async function crearAppDePrueba(
       NegocioService,
       ServicioService,
       TurnoService,
+      CierreService,
       ClienteService,
       FichaClienteService,
       ReservaPublicaService,
