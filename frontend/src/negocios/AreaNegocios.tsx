@@ -19,6 +19,7 @@ import { crearNegocioDesdeBorrador } from './borrador'
 import EditarNegocio from './EditarNegocio'
 import PanelNegocio from './PanelNegocio'
 import Servicios from './Servicios'
+import Finanzas from '../finanzas/Finanzas'
 import type { Errores } from './validacion'
 import './negocios.css'
 
@@ -243,6 +244,21 @@ export default function AreaNegocios({
               <ConNegocio negocios={negocios}>
                 {(negocio) => (
                   <FichaCliente
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/finanzas"
+            element={
+              <ConNegocio negocios={negocios}>
+                {(negocio) => (
+                  <Finanzas
                     key={negocio.id}
                     idToken={idToken}
                     negocioId={negocio.id}

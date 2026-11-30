@@ -16,6 +16,8 @@ import { ClienteService } from '../../src/nucleo/cliente.service';
 import { FichaClienteService } from '../../src/nucleo/clientes/ficha-cliente.service';
 import { Cliente } from '../../src/nucleo/entities/cliente.entity';
 import { TurnoController } from '../../src/nucleo/turnos/turno.controller';
+import { FinanzasController } from '../../src/nucleo/finanzas/finanzas.controller';
+import { FinanzasService } from '../../src/nucleo/finanzas/finanzas.service';
 import { CierreService } from '../../src/nucleo/turnos/cierre.service';
 import { TurnoService } from '../../src/nucleo/turnos/turno.service';
 import { NegocioFoto } from '../../src/nucleo/entities/negocio-foto.entity';
@@ -75,12 +77,14 @@ export async function crearAppDePrueba(
       OdontologiaController,
       ReservaPublicaController,
       WebhookMercadoPagoController,
+      FinanzasController,
     ],
     providers: [
       NegocioService,
       ServicioService,
       TurnoService,
       CierreService,
+      FinanzasService,
       ClienteService,
       FichaClienteService,
       ReservaPublicaService,

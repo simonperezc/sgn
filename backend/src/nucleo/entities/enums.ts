@@ -53,3 +53,10 @@ export enum OrigenMovimiento {
   MANUAL = 'MANUAL',
   PAGO_TURNO = 'PAGO_TURNO',
 }
+
+/** Período de una meta financiera y de las consultas de finanzas (RF-47). */
+export enum PeriodoMeta {
+  SEMANAL = 'SEMANAL',
+  MENSUAL = 'MENSUAL',
+  ANUAL = 'ANUAL',
+}
