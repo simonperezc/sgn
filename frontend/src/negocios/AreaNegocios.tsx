@@ -9,6 +9,7 @@ import {
   useParams,
 } from 'react-router'
 import Agenda from '../agenda/Agenda'
+import PendientesCierre from '../agenda/PendientesCierre'
 import { SesionVencidaError, type Perfil } from '../auth/api'
 import Clientes from '../clientes/Clientes'
 import FichaCliente from '../clientes/FichaCliente'
@@ -197,6 +198,21 @@ export default function AreaNegocios({
               <ConNegocio negocios={negocios}>
                 {(negocio) => (
                   <Agenda
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/pendientes-cierre"
+            element={
+              <ConNegocio negocios={negocios}>
+                {(negocio) => (
+                  <PendientesCierre
                     key={negocio.id}
                     idToken={idToken}
                     negocioId={negocio.id}

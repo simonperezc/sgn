@@ -22,7 +22,7 @@ const RESULTADO: Record<string, string> = {
   NO_ASISTIO: 'No asistió',
 }
 
-/** CU 11: ficha del cliente con historial (RF-43), notas y contacto (RF-44). */
+/** CU 11: ficha del cliente con próximos turnos e historial de cerrados (RF-43, RF-88), notas y contacto (RF-44). */
 export default function FichaCliente({ idToken, negocioId, onSesionVencida }: Props) {
   const { clienteId = '' } = useParams()
   const [ficha, setFicha] = useState<Ficha | null>(null)
@@ -161,9 +161,29 @@ export default function FichaCliente({ idToken, negocioId, onSesionVencida }: Pr
         </div>
       </form>
 
-      <h3>Historial de servicios</h3>
+      <h3>Próximos turnos</h3>
+      {ficha.proximos.length === 0 ? (
+        <p>No tiene turnos próximos.</p>
+      ) : (
+        <ul className="lista">
+          {ficha.proximos.map((turno) => (
+            <li key={turno.id}>
+              <span>
+                <strong>
+                  {fechaLarga(turno.fecha)}, {turno.horaInicio}
+                </strong>{' '}
+                · {turno.servicio}
+              </span>
+              <span>{ESTADO[turno.estado]}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* CU 22 (1s), RF-88: turnos cerrados con fecha, servicio, resultado y nota. */}
+      <h3>Historial</h3>
       {ficha.historial.length === 0 ? (
-        <p>Este cliente todavía no tiene turnos registrados.</p>
+        <p>Todavía no hay turnos cerrados.</p>
       ) : (
         <ul className="lista">
           {ficha.historial.map((turno) => (
@@ -175,7 +195,7 @@ export default function FichaCliente({ idToken, negocioId, onSesionVencida }: Pr
                 · {turno.servicio}
               </span>
               <span>
-                {turno.resultado ? RESULTADO[turno.resultado] : ESTADO[turno.estado]}
+                {turno.resultado && RESULTADO[turno.resultado]}
                 {turno.notaCierre && ` · ${turno.notaCierre}`}
               </span>
             </li>

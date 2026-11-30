@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import type { Negocio, Plantilla } from './api'
+import AvisoPendientes from '../agenda/AvisoPendientes'
 import FotoNegocio from './FotoNegocio'
 
 const NOMBRE_PLANTILLA: Record<Plantilla, string> = {
@@ -35,6 +36,7 @@ export default function PanelNegocio({ idToken, negocio }: Props) {
     <section>
       {negocio.tieneFoto && <FotoNegocio idToken={idToken} negocioId={negocio.id} />}
       <h2>{negocio.nombre}</h2>
+      <AvisoPendientes idToken={idToken} negocioId={negocio.id} />
       <p>Plantilla: {NOMBRE_PLANTILLA[negocio.plantilla]}</p>
       {negocio.direccion && <p>Dirección: {negocio.direccion}</p>}
       {negocio.contacto && <p>Contacto: {negocio.contacto}</p>}
