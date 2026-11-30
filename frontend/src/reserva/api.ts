@@ -109,6 +109,31 @@ export interface ReservaCreada {
   horaInicio: string
   horaFin: string
   servicio: string
+  /** Pago en línea: checkout de Mercado Pago al que se redirige. */
+  urlPago?: string
+}
+
+/** Estado de una reserva al volver de Mercado Pago (CU 8, paso 4). */
+export interface EstadoReserva {
+  reservaId: string
+  estado: 'CONFIRMADA' | 'PENDIENTE' | 'NO_CONFIRMADA'
+  metodoPago: MetodoPago | null
+  estadoPago: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | null
+  fecha: string
+  horaInicio: string
+  servicio: string
+}
+
+/** Con el id de pago que agrega Mercado Pago al volver, el backend lo consulta antes de responder. */
+export function obtenerEstadoReserva(
+  negocioId: string,
+  reservaId: string,
+  idPagoMp?: string | null,
+): Promise<EstadoReserva> {
+  const consulta = idPagoMp ? `?${new URLSearchParams({ payment_id: idPagoMp })}` : ''
+  return pedir<EstadoReserva>(
+    `${ruta(negocioId)}/reservas/${encodeURIComponent(reservaId)}${consulta}`,
+  )
 }
 
 /** El backend no tomó la reserva; trae el motivo y, si aplica, qué corregir. */

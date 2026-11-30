@@ -19,6 +19,8 @@ export interface Turno {
   notaCliente: string | null
   /** Nombre que escribió el cliente al reservar por la web. */
   nombreInformado: string | null
+  /** RF-40: sin pago (turnos manuales), efectivo o en línea, y su estado. */
+  pago: { metodo: 'EFECTIVO' | 'MERCADO_PAGO'; estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' } | null
   cliente: ClienteResumen
   servicio: { id: string; nombre: string; duracionMin: number }
 }
@@ -97,4 +99,16 @@ export async function buscarClientePorTelefono(
   }
   const encontrados = (await respuesta.json()) as ClienteResumen[]
   return encontrados[0] ?? null
+}
+
+/** Estado de pago de un turno, para mostrar en la agenda (RF-40, CP-S4-40). */
+export function estadoDePago(turno: Turno): string {
+  const { pago } = turno
+  if (!pago) return 'Sin pago registrado'
+  if (pago.estado === 'APROBADO') {
+    // Aprobado tarde, con el horario ya tomado, o cancelado después de pagar.
+    return turno.estado === 'CANCELADO' ? 'Pagado: hay que devolver el pago' : 'Pagado'
+  }
+  if (pago.estado === 'RECHAZADO') return 'Pago rechazado'
+  return pago.metodo === 'EFECTIVO' ? 'Pendiente (efectivo)' : 'Pago en línea pendiente'
 }

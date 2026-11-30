@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { SesionVencidaError } from '../auth/api'
 import { listarServicios, OperacionRechazadaError, type Servicio } from '../negocios/api'
-import { cancelarTurno, listarTurnos, type Turno } from './api'
+import { cancelarTurno, estadoDePago, listarTurnos, type Turno } from './api'
 import { fechaLarga, hoy, sumarDias } from './fechas'
 import TurnoForm from './TurnoForm'
 
@@ -141,6 +141,7 @@ export default function Agenda({ idToken, negocioId, onSesionVencida }: Props) {
                 · {turno.servicio.nombre}
                 {turno.canal === 'WEB' && <span className="etiqueta"> · Reserva web</span>}
                 {cancelado && <span className="etiqueta"> Cancelado</span>}
+                <span className="detalle-turno">Pago: {estadoDePago(turno)}</span>
                 {turno.nombreInformado && turno.nombreInformado !== turno.cliente.nombre && (
                   <span className="detalle-turno">Reservó como: {turno.nombreInformado}</span>
                 )}
