@@ -23,7 +23,12 @@ import {
   Rango,
   seSuperponen,
 } from '../agenda/disponibilidad';
-import { validarDuracion, validarNombreServicio } from './servicio.validacion';
+import {
+  precioAGuardar,
+  validarDuracion,
+  validarNombreServicio,
+  validarPrecio,
+} from './servicio.validacion';
 
 export type DatosServicio = Record<string, unknown>;
 
@@ -31,6 +36,8 @@ export interface ServicioVista {
   id: string;
   nombre: string;
   duracionMin: number;
+  /** Pesos uruguayos, como string ("1500.00"); nulo si no tiene precio. */
+  precio: string | null;
 }
 
 function aVista(servicio: Servicio): ServicioVista {
@@ -38,6 +45,7 @@ function aVista(servicio: Servicio): ServicioVista {
     id: servicio.id,
     nombre: servicio.nombre,
     duracionMin: servicio.duracionMin,
+    precio: servicio.precio,
   };
 }
 
@@ -58,6 +66,7 @@ export class ServicioService {
     this.exigirValidos([
       validarNombreServicio(datos.nombre),
       validarDuracion(datos.duracionMin),
+      validarPrecio(datos.precio),
     ]);
     const repositorio = this.dataSource.getRepository(Servicio);
     const servicio = await repositorio.save(
@@ -65,6 +74,7 @@ export class ServicioService {
         negocioId,
         nombre: (datos.nombre as string).trim(),
         duracionMin: datos.duracionMin as number,
+        precio: precioAGuardar(datos.precio),
       }),
     );
     return aVista(servicio);
@@ -87,12 +97,19 @@ export class ServicioService {
     if ('duracionMin' in datos) {
       errores.push(validarDuracion(datos.duracionMin));
     }
+    if ('precio' in datos) {
+      errores.push(validarPrecio(datos.precio));
+    }
     this.exigirValidos(errores);
 
     return this.dataSource.transaction(async (em) => {
       const servicio = await this.buscarActivo(em, negocio.id, servicioId);
       if ('nombre' in datos) {
         servicio.nombre = (datos.nombre as string).trim();
+      }
+      // El precio nuevo rige para las reservas siguientes; las hechas guardan el suyo en el pago.
+      if ('precio' in datos) {
+        servicio.precio = precioAGuardar(datos.precio);
       }
       if ('duracionMin' in datos) {
         servicio.duracionMin = datos.duracionMin as number;

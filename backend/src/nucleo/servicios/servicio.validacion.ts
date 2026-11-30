@@ -16,6 +16,37 @@ export function validarNombreServicio(valor: unknown): ErrorCampo | null {
   return null;
 }
 
+/** Tope de numeric(12,2). */
+const MAX_PRECIO = 9_999_999_999.99;
+
+/**
+ * Precio opcional en pesos uruguayos (vacío = sin precio). Hace falta para
+ * cobrar en línea (CU 8, CP-S4-29). Mayor a 0 y con hasta 2 decimales.
+ */
+export function validarPrecio(valor: unknown): ErrorCampo | null {
+  if (valor === undefined || valor === null || valor === '') {
+    return null;
+  }
+  if (
+    typeof valor !== 'number' ||
+    !Number.isFinite(valor) ||
+    valor <= 0 ||
+    valor > MAX_PRECIO ||
+    Math.round(valor * 100) !== Number((valor * 100).toFixed(6))
+  ) {
+    return {
+      campo: 'precio',
+      mensaje: 'El precio debe ser un número mayor a 0, con hasta 2 decimales',
+    };
+  }
+  return null;
+}
+
+/** Precio validado como lo guarda la base, o nulo si no tiene. */
+export function precioAGuardar(valor: unknown): string | null {
+  return typeof valor === 'number' ? valor.toFixed(2) : null;
+}
+
 /** La duración son minutos enteros y positivos (CP-S3-21, CP-S3-22). */
 export function validarDuracion(valor: unknown): ErrorCampo | null {
   if (valor === undefined || valor === null || valor === '') {
