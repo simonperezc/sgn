@@ -4,6 +4,7 @@ import { AuthProvider } from 'react-oidc-context'
 import { BrowserRouter } from 'react-router'
 import App from './App'
 import { oidcConfig } from './auth/config'
+import './index.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
