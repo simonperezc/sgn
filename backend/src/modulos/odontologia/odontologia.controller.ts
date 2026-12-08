@@ -3,6 +3,7 @@ import { CognitoAuthGuard } from '../../auth/cognito-auth.guard';
 import { Plantilla } from '../../nucleo/entities/enums';
 import {
   NegocioAccesoGuard,
+  PermitirEmpleados,
   PlantillaGuard,
   RequierePlantilla,
 } from '../../nucleo/negocios/negocio-acceso.guard';
@@ -11,6 +12,7 @@ import {
 @Controller('negocios/:negocioId/odontologia')
 @UseGuards(CognitoAuthGuard, NegocioAccesoGuard, PlantillaGuard)
 @RequierePlantilla(Plantilla.ODONTOLOGIA)
+@PermitirEmpleados('tratamientos')
 export class OdontologiaController {
   @Get('tratamientos')
   listarTratamientos(): unknown[] {

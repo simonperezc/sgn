@@ -12,22 +12,49 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import type { RequestConIdentidad } from '../../auth/cognito-auth.guard';
 import { Negocio } from '../entities/negocio.entity';
+import { Empleado } from '../entities/empleado.entity';
 import { Plantilla } from '../entities/enums';
+import { panelesDeEmpleado, panelesPorPlantilla } from './paneles';
 
-export type RequestConNegocio = RequestConIdentidad & { negocio?: Negocio };
+/** Cómo accede el usuario al negocio: como dueño o como empleado (RNF-6). */
+export interface AccesoNegocio {
+  rol: 'DUENO' | 'EMPLEADO';
+  /** Paneles que puede usar: todos los de la plantilla si es el dueño. */
+  paneles: string[];
+}
+
+export type RequestConNegocio = RequestConIdentidad & {
+  negocio?: Negocio;
+  acceso?: AccesoNegocio;
+};
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const CLAVE_PANELES = 'paneles-empleado';
+
 /**
- * Aislamiento entre negocios (RNF-6, RNF-7): se usa después de CognitoAuthGuard
- * en las rutas /negocios/:negocioId y deja el negocio en la petición. Por ahora
- * solo entra el dueño; los empleados se suman en su sprint.
+ * Abre una ruta a los empleados que tengan alguno de estos paneles (RF-55).
+ * Sin paneles, a cualquier empleado del negocio. Una ruta sin este decorador
+ * es solo del dueño: lo nuevo queda cerrado por defecto.
+ */
+export const PermitirEmpleados = (...paneles: string[]) =>
+  SetMetadata(CLAVE_PANELES, paneles);
+
+/**
+ * Aislamiento entre negocios y permisos por panel (RNF-6, RNF-7): se usa
+ * después de CognitoAuthGuard en las rutas /negocios/:negocioId. Entra el
+ * dueño y, en las rutas abiertas con @PermitirEmpleados, el empleado con el
+ * panel correspondiente. Los permisos se leen en cada petición (CP-S5-13):
+ * un cambio o una baja rige aunque la sesión siga vigente.
  */
 @Injectable()
 export class NegocioAccesoGuard implements CanActivate {
   constructor(
     @InjectRepository(Negocio)
     private readonly negocios: Repository<Negocio>,
+    @InjectRepository(Empleado)
+    private readonly empleados: Repository<Empleado>,
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -44,14 +71,56 @@ export class NegocioAccesoGuard implements CanActivate {
     if (!negocio) {
       throw new NotFoundException('El negocio no existe');
     }
-    if (negocio.propietario.idIAM !== request.identidad?.idIAM) {
+    const idIAM = request.identidad?.idIAM;
+    if (negocio.propietario.idIAM === idIAM) {
+      request.negocio = negocio;
+      request.acceso = {
+        rol: 'DUENO',
+        paneles: panelesPorPlantilla(negocio.plantilla),
+      };
+      return true;
+    }
+
+    const empleado = idIAM
+      ? await this.empleados.findOne({
+          where: { negocioId: negocio.id, usuario: { idIAM } },
+        })
+      : null;
+    if (!empleado) {
       throw new ForbiddenException('No tenés acceso a este negocio');
+    }
+    const paneles = panelesDeEmpleado(
+      negocio.plantilla,
+      empleado.paneles,
+      negocio.panelesEmpleadoDefecto,
+    );
+    const permitidos = this.reflector.getAllAndOverride<string[] | undefined>(
+      CLAVE_PANELES,
+      [context.getHandler(), context.getClass()],
+    );
+    if (!permitidos) {
+      throw new ForbiddenException(
+        'Solo el dueño del negocio puede hacer esta acción',
+      );
+    }
+    if (
+      permitidos.length > 0 &&
+      !permitidos.some((panel) => paneles.includes(panel))
+    ) {
+      throw new ForbiddenException('No tenés permiso para este panel');
     }
 
     request.negocio = negocio;
+    request.acceso = { rol: 'EMPLEADO', paneles };
     return true;
   }
 }
+
+/** Inyecta en el controlador cómo accede el usuario (dueño o empleado). */
+export const AccesoActual = createParamDecorator(
+  (_dato: unknown, context: ExecutionContext) =>
+    context.switchToHttp().getRequest<RequestConNegocio>().acceso,
+);
 
 /** Inyecta en el controlador el negocio que validó NegocioAccesoGuard. */
 export const NegocioActual = createParamDecorator(

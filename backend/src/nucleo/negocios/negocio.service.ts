@@ -9,7 +9,9 @@ import { Negocio } from '../entities/negocio.entity';
 import { NegocioFoto } from '../entities/negocio-foto.entity';
 import { Usuario } from '../entities/usuario.entity';
 import { Plantilla } from '../entities/enums';
-import { panelesPorPlantilla } from './paneles';
+import { Empleado } from '../entities/empleado.entity';
+import { panelesDeEmpleado, panelesPorPlantilla } from './paneles';
+import type { AccesoNegocio } from './negocio-acceso.guard';
 import { detectarTipoImagen } from './foto';
 import {
   ErrorCampo,
@@ -23,7 +25,10 @@ import {
 
 export type DatosNegocio = Record<string, unknown>;
 
-/** Lo que recibe el frontend: el negocio más los paneles de su plantilla. */
+/**
+ * Lo que recibe el frontend: el negocio, cómo accede el usuario (dueño o
+ * empleado, RF-56) y los paneles que puede usar.
+ */
 export interface NegocioVista {
   id: string;
   nombre: string;
@@ -31,11 +36,21 @@ export interface NegocioVista {
   contacto: string | null;
   horarioDisponible: Record<string, unknown> | null;
   plantilla: Plantilla;
+  rol: AccesoNegocio['rol'];
   paneles: string[];
   tieneFoto: boolean;
 }
 
-function aVista(negocio: Negocio, tieneFoto: boolean): NegocioVista {
+const COMO_DUENO = (negocio: Negocio): AccesoNegocio => ({
+  rol: 'DUENO',
+  paneles: panelesPorPlantilla(negocio.plantilla),
+});
+
+function aVista(
+  negocio: Negocio,
+  tieneFoto: boolean,
+  acceso: AccesoNegocio = COMO_DUENO(negocio),
+): NegocioVista {
   return {
     id: negocio.id,
     nombre: negocio.nombre,
@@ -43,7 +58,8 @@ function aVista(negocio: Negocio, tieneFoto: boolean): NegocioVista {
     contacto: negocio.contacto,
     horarioDisponible: negocio.horarioDisponible,
     plantilla: negocio.plantilla,
-    paneles: panelesPorPlantilla(negocio.plantilla),
+    rol: acceso.rol,
+    paneles: acceso.paneles,
     tieneFoto,
   };
 }
@@ -57,6 +73,8 @@ export class NegocioService {
     private readonly usuarios: Repository<Usuario>,
     @InjectRepository(NegocioFoto)
     private readonly fotos: Repository<NegocioFoto>,
+    @InjectRepository(Empleado)
+    private readonly empleados: Repository<Empleado>,
   ) {}
 
   /** Crea un negocio del usuario autenticado (RF-15, RF-17, RF-22, RF-23). */
@@ -83,23 +101,48 @@ export class NegocioService {
     return aVista(negocio, false);
   }
 
-  /** Negocios cuyo dueño es el usuario autenticado (RF-15). */
+  /**
+   * Negocios del usuario autenticado: primero los propios (RF-15) y después
+   * aquellos donde es empleado, con sus paneles (RF-56).
+   */
   async listar(idIAM: string): Promise<NegocioVista[]> {
-    const negocios = await this.negocios.find({
+    const propios = await this.negocios.find({
       where: { propietario: { idIAM } },
+      order: { creadoEn: 'ASC' },
+    });
+    const vinculos = await this.empleados.find({
+      where: { usuario: { idIAM } },
+      relations: { negocio: true },
       order: { creadoEn: 'ASC' },
     });
     const conFoto = await this.fotos.find({
       select: { negocioId: true },
-      where: { negocioId: In(negocios.map((negocio) => negocio.id)) },
+      where: {
+        negocioId: In([
+          ...propios.map((negocio) => negocio.id),
+          ...vinculos.map((vinculo) => vinculo.negocioId),
+        ]),
+      },
     });
     const ids = new Set(conFoto.map((foto) => foto.negocioId));
-    return negocios.map((negocio) => aVista(negocio, ids.has(negocio.id)));
+    return [
+      ...propios.map((negocio) => aVista(negocio, ids.has(negocio.id))),
+      ...vinculos.map(({ negocio, paneles }) =>
+        aVista(negocio, ids.has(negocio.id), {
+          rol: 'EMPLEADO',
+          paneles: panelesDeEmpleado(
+            negocio.plantilla,
+            paneles,
+            negocio.panelesEmpleadoDefecto,
+          ),
+        }),
+      ),
+    ];
   }
 
-  async vista(negocio: Negocio): Promise<NegocioVista> {
+  async vista(negocio: Negocio, acceso?: AccesoNegocio): Promise<NegocioVista> {
     const tieneFoto = await this.fotos.existsBy({ negocioId: negocio.id });
-    return aVista(negocio, tieneFoto);
+    return aVista(negocio, tieneFoto, acceso);
   }
 
   /** Guarda la foto solo si el contenido es una imagen (RF-18, CP-S3-17). */

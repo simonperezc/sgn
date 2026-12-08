@@ -15,6 +15,7 @@ import { Negocio } from '../entities/negocio.entity';
 import {
   NegocioAccesoGuard,
   NegocioActual,
+  PermitirEmpleados,
 } from '../negocios/negocio-acceso.guard';
 import { ServicioService } from './servicio.service';
 import type { DatosServicio } from './servicio.service';
@@ -24,17 +25,21 @@ import type { DatosServicio } from './servicio.service';
 export class ServicioController {
   constructor(private readonly servicios: ServicioService) {}
 
+  /** La agenda también los lee para dar turnos (CP-S5-14). */
   @Get()
+  @PermitirEmpleados('servicios', 'agenda')
   listar(@NegocioActual() negocio: Negocio) {
     return this.servicios.listar(negocio.id);
   }
 
   @Post()
+  @PermitirEmpleados('servicios')
   crear(@NegocioActual() negocio: Negocio, @Body() datos: DatosServicio = {}) {
     return this.servicios.crear(negocio.id, datos ?? {});
   }
 
   @Patch(':servicioId')
+  @PermitirEmpleados('servicios')
   actualizar(
     @NegocioActual() negocio: Negocio,
     @Param('servicioId', ParseUUIDPipe) servicioId: string,
@@ -44,6 +49,7 @@ export class ServicioController {
   }
 
   @Delete(':servicioId')
+  @PermitirEmpleados('servicios')
   @HttpCode(204)
   async eliminar(
     @NegocioActual() negocio: Negocio,

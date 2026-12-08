@@ -15,6 +15,9 @@ import { ClienteController } from '../../src/nucleo/clientes/cliente.controller'
 import { ClienteService } from '../../src/nucleo/cliente.service';
 import { FichaClienteService } from '../../src/nucleo/clientes/ficha-cliente.service';
 import { Cliente } from '../../src/nucleo/entities/cliente.entity';
+import { Empleado } from '../../src/nucleo/entities/empleado.entity';
+import { EmpleadoController } from '../../src/nucleo/empleados/empleado.controller';
+import { EmpleadoService } from '../../src/nucleo/empleados/empleado.service';
 import { TurnoController } from '../../src/nucleo/turnos/turno.controller';
 import { FinanzasController } from '../../src/nucleo/finanzas/finanzas.controller';
 import { FinanzasService } from '../../src/nucleo/finanzas/finanzas.service';
@@ -78,6 +81,7 @@ export async function crearAppDePrueba(
       ReservaPublicaController,
       WebhookMercadoPagoController,
       FinanzasController,
+      EmpleadoController,
     ],
     providers: [
       NegocioService,
@@ -85,6 +89,7 @@ export async function crearAppDePrueba(
       TurnoService,
       CierreService,
       FinanzasService,
+      EmpleadoService,
       ClienteService,
       FichaClienteService,
       ReservaPublicaService,
@@ -103,6 +108,7 @@ export async function crearAppDePrueba(
         NegocioFoto,
         Usuario,
         Cliente,
+        Empleado,
         PoliticaPrivacidad,
         ConsentimientoInformado,
       ].map((entidad) => ({
