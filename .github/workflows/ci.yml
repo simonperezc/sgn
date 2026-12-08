@@ -40,6 +40,10 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci --legacy-peer-deps
+      # Clave de cifrado de las notas (RNF-32) solo para esta ejecución: se genera
+      # al azar y no se guarda en el repositorio.
+      - name: Clave de cifrado de prueba
+        run: echo "CLAVE_CIFRADO=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
       - run: npx eslint "{src,test}/**/*.ts"
       - run: npm run build
       - run: npm test -- --verbose

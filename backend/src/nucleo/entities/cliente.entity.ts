@@ -8,6 +8,7 @@ import {
   PrimaryGeneratedColumn,
   Unique,
 } from 'typeorm';
+import { textoCifrado } from '../../config/cifrado';
 import { Negocio } from './negocio.entity';
 import { Turno } from './turno.entity';
 
@@ -30,7 +31,8 @@ export class Cliente {
   @Column({ name: 'telegram_chat_id', type: 'varchar', nullable: true })
   telegramChatId: string | null;
 
-  @Column({ type: 'text', nullable: true })
+  /** Notas sobre el cliente (RF-44), cifradas en la base (RNF-32). */
+  @Column({ type: 'text', nullable: true, transformer: textoCifrado })
   notas: string | null;
 
   @Column({ name: 'negocio_id', type: 'uuid' })

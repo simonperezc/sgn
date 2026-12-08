@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseEnv } from 'node:util';
@@ -22,6 +23,10 @@ if (existsSync(envPath)) {
     process.env[clave] ??= valor;
   }
 }
+
+// Clave de cifrado de las notas (RNF-32): si no está definida, se genera una
+// al azar para esta ejecución. Nunca se guarda una clave en el repositorio.
+process.env.CLAVE_CIFRADO ??= randomBytes(32).toString('base64');
 
 /**
  * Crea una conexión a la base de pruebas, la vacía y aplica las migraciones.
