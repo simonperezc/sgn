@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import type { Negocio, Plantilla } from './api'
 import AvisoPendientes from '../agenda/AvisoPendientes'
 import FotoNegocio from './FotoNegocio'
+import { NOMBRE_PANEL, PANELES_DISPONIBLES, puedeUsar } from './paneles'
 
 const NOMBRE_PLANTILLA: Record<Plantilla, string> = {
   ODONTOLOGIA: 'Odontología',
@@ -9,40 +10,36 @@ const NOMBRE_PLANTILLA: Record<Plantilla, string> = {
   GENERICO: 'Genérico básico',
 }
 
-const NOMBRE_PANEL: Record<string, string> = {
-  servicios: 'Servicios',
-  agenda: 'Agenda',
-  clientes: 'Clientes',
-  finanzas: 'Finanzas',
-  empleados: 'Empleados',
-  tratamientos: 'Tratamientos',
-  presupuestos: 'Presupuestos',
-  'historial-dental': 'Historial dental',
-  objetivos: 'Objetivos',
-  'planes-alimentacion': 'Planes de alimentación',
-}
-
-/** Paneles que ya tienen pantalla; el resto llega en sus sprints. */
-const PANELES_DISPONIBLES = new Set(['servicios', 'agenda', 'clientes', 'finanzas'])
-
 interface Props {
   idToken: string
   negocio: Negocio
 }
 
-/** Panel general: datos del negocio y paneles de su plantilla (RF-18, RF-23). */
+/**
+ * Panel general: datos del negocio y sus paneles (RF-18, RF-23). Un empleado
+ * ve solo los paneles que tiene permitidos (RF-55, CP-S5-10).
+ */
 export default function PanelNegocio({ idToken, negocio }: Props) {
+  const esDueno = negocio.rol === 'DUENO'
   return (
     <section>
       {negocio.tieneFoto && <FotoNegocio idToken={idToken} negocioId={negocio.id} />}
       <h2>{negocio.nombre}</h2>
-      <AvisoPendientes idToken={idToken} negocioId={negocio.id} />
+      {!esDueno && <p className="etiqueta">Trabajás en este negocio como empleado.</p>}
+      {puedeUsar(negocio, 'agenda') && (
+        <AvisoPendientes idToken={idToken} negocioId={negocio.id} />
+      )}
       <p>Plantilla: {NOMBRE_PLANTILLA[negocio.plantilla]}</p>
       {negocio.direccion && <p>Dirección: {negocio.direccion}</p>}
       {negocio.contacto && <p>Contacto: {negocio.contacto}</p>}
-      <p>
-        <Link to={`/negocios/${negocio.id}/datos`}>Editar datos del negocio</Link>
-      </p>
+      {esDueno && (
+        <p>
+          <Link to={`/negocios/${negocio.id}/datos`}>Editar datos del negocio</Link>
+        </p>
+      )}
+      {negocio.paneles.length === 0 && (
+        <p className="aviso">Todavía no tenés paneles habilitados en este negocio.</p>
+      )}
       <ul className="paneles">
         {negocio.paneles.map((panel) => {
           const nombre = NOMBRE_PANEL[panel] ?? panel

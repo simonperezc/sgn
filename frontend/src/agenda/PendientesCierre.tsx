@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { SesionVencidaError } from '../auth/api'
 import AccionesCierre from './AccionesCierre'
+import NombreCliente from './NombreCliente'
 import { estadoDePago, listarPendientesCierre, type Turno } from './api'
 import { fechaLarga } from './fechas'
 
@@ -9,10 +10,17 @@ interface Props {
   idToken: string
   negocioId: string
   onSesionVencida: () => void
+  /** Sin el panel de clientes no se enlaza la ficha (CP-S5-15). */
+  verClientes: boolean
 }
 
 /** Turnos confirmados que ya empezaron y no se cerraron (CU 22, paso 1). */
-export default function PendientesCierre({ idToken, negocioId, onSesionVencida }: Props) {
+export default function PendientesCierre({
+  idToken,
+  negocioId,
+  onSesionVencida,
+  verClientes,
+}: Props) {
   const [turnos, setTurnos] = useState<Turno[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -52,9 +60,7 @@ export default function PendientesCierre({ idToken, negocioId, onSesionVencida }
                 {fechaLarga(turno.fecha)}, {turno.horaInicio}–{turno.horaFin}
               </strong>{' '}
               ·{' '}
-              <Link to={`/negocios/${negocioId}/clientes/${turno.cliente.id}`}>
-                {turno.cliente.nombre}
-              </Link>{' '}
+              <NombreCliente negocioId={negocioId} cliente={turno.cliente} enlace={verClientes} />{' '}
               · {turno.servicio.nombre}
               <span className="detalle-turno">Pago: {estadoDePago(turno)}</span>
             </span>
