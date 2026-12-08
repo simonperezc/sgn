@@ -17,7 +17,13 @@ import { CognitoAuthGuard } from '../../auth/cognito-auth.guard';
 import { Identidad } from '../../auth/identidad.decorator';
 import type { IdentidadIAM } from '../../auth/identidad-iam';
 import { Negocio } from '../entities/negocio.entity';
-import { NegocioAccesoGuard, NegocioActual } from './negocio-acceso.guard';
+import {
+  AccesoActual,
+  NegocioAccesoGuard,
+  NegocioActual,
+  PermitirEmpleados,
+} from './negocio-acceso.guard';
+import type { AccesoNegocio } from './negocio-acceso.guard';
 import { TAMANO_MAXIMO_FOTO } from './foto';
 import { NegocioService } from './negocio.service';
 import type { DatosNegocio } from './negocio.service';
@@ -40,10 +46,15 @@ export class NegocioController {
     return this.negocios.listar(identidad.idIAM);
   }
 
+  /** Dueño o empleado: cada uno recibe sus paneles (RF-56, CP-S5-17). */
   @Get(':negocioId')
   @UseGuards(NegocioAccesoGuard)
-  obtener(@NegocioActual() negocio: Negocio) {
-    return this.negocios.vista(negocio);
+  @PermitirEmpleados()
+  obtener(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+  ) {
+    return this.negocios.vista(negocio, acceso);
   }
 
   @Patch(':negocioId')
@@ -71,6 +82,7 @@ export class NegocioController {
   @Get(':negocioId/foto')
   @Header('X-Content-Type-Options', 'nosniff')
   @UseGuards(NegocioAccesoGuard)
+  @PermitirEmpleados()
   async obtenerFoto(@NegocioActual() negocio: Negocio) {
     const foto = await this.negocios.obtenerFoto(negocio.id);
     return new StreamableFile(foto.datos, { type: foto.tipo });

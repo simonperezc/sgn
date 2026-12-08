@@ -11,6 +11,7 @@ import { TurnosModule } from './nucleo/turnos/turnos.module';
 import { ClientesModule } from './nucleo/clientes/clientes.module';
 import { ReservasModule } from './nucleo/reservas/reservas.module';
 import { FinanzasModule } from './nucleo/finanzas/finanzas.module';
+import { EmpleadosModule } from './nucleo/empleados/empleados.module';
 import { OdontologiaModule } from './modulos/odontologia/odontologia.module';
 import { claveCifrado } from './config/cifrado';
 import { opcionesSsl } from './config/ssl';
@@ -49,6 +50,7 @@ import { AppService } from './app.service';
     ClientesModule,
     ReservasModule,
     FinanzasModule,
+    EmpleadosModule,
     OdontologiaModule,
     SaludModule,
   ],

@@ -15,6 +15,7 @@ import { Negocio } from '../entities/negocio.entity';
 import {
   NegocioAccesoGuard,
   NegocioActual,
+  PermitirEmpleados,
 } from '../negocios/negocio-acceso.guard';
 import { CierreService } from './cierre.service';
 import type { DatosCierre } from './cierre.service';
@@ -22,7 +23,9 @@ import { TurnoService } from './turno.service';
 import type { DatosTurno } from './turno.service';
 
 @Controller('negocios/:negocioId/turnos')
+/** Agenda: el dueño y los empleados con el panel de agenda (RF-55). */
 @UseGuards(CognitoAuthGuard, NegocioAccesoGuard)
+@PermitirEmpleados('agenda')
 export class TurnoController {
   constructor(
     private readonly turnos: TurnoService,

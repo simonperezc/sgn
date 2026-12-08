@@ -37,6 +37,15 @@ export class Negocio {
   @Column({ default: true })
   activo: boolean;
 
+  /** Paneles que ven los empleados sin permisos individuales (RF-54). */
+  @Column({
+    name: 'paneles_empleado_defecto',
+    type: 'text',
+    array: true,
+    default: () => "'{agenda}'",
+  })
+  panelesEmpleadoDefecto: string[];
+
   @Column({ name: 'propietario_id', type: 'uuid' })
   propietarioId: string;
 

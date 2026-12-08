@@ -17,13 +17,15 @@ import { Negocio } from '../entities/negocio.entity';
 import {
   NegocioAccesoGuard,
   NegocioActual,
+  PermitirEmpleados,
 } from '../negocios/negocio-acceso.guard';
 import { FinanzasService } from './finanzas.service';
 import type { DatosFinanzas } from './finanzas.service';
 
-/** Panel de finanzas del negocio (CU 12). Solo el dueño (RNF-6, RNF-7). */
+/** Panel de finanzas del negocio (CU 12): el dueño y los empleados con ese panel (RNF-6, RNF-7). */
 @Controller('negocios/:negocioId/finanzas')
 @UseGuards(CognitoAuthGuard, NegocioAccesoGuard)
+@PermitirEmpleados('finanzas')
 export class FinanzasController {
   constructor(private readonly finanzas: FinanzasService) {}
 

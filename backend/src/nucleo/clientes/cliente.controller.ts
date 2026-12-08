@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -14,9 +15,12 @@ import { CognitoAuthGuard } from '../../auth/cognito-auth.guard';
 import { ClienteService } from '../cliente.service';
 import { Negocio } from '../entities/negocio.entity';
 import {
+  AccesoActual,
   NegocioAccesoGuard,
   NegocioActual,
+  PermitirEmpleados,
 } from '../negocios/negocio-acceso.guard';
+import type { AccesoNegocio } from '../negocios/negocio-acceso.guard';
 import { FichaClienteService } from './ficha-cliente.service';
 import type { DatosCliente } from './ficha-cliente.service';
 import { MENSAJE_TELEFONO_INVALIDO, normalizarTelefono } from './telefono';
@@ -35,13 +39,22 @@ export class ClienteController {
     private readonly fichas: FichaClienteService,
   ) {}
 
-  /** Con ?telefono= busca al cliente por su teléfono normalizado (RF-91). */
+  /**
+   * Con ?telefono= busca al cliente por su teléfono normalizado (RF-91). La
+   * agenda puede buscar por teléfono para dar un turno (CP-S5-14), pero el
+   * listado completo es del panel de clientes (CP-S5-15).
+   */
   @Get()
+  @PermitirEmpleados('clientes', 'agenda')
   async listar(
     @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
     @Query('telefono') telefono?: string,
   ): Promise<ClienteResumen[]> {
     if (telefono === undefined) {
+      if (!acceso.paneles.includes('clientes')) {
+        throw new ForbiddenException('No tenés permiso para este panel');
+      }
       const todos = await this.clientes.listarPorNegocio(negocio.id);
       return todos.map(({ id, nombre, telefono: tel }) => ({
         id,
@@ -68,12 +81,14 @@ export class ClienteController {
 
   /** Alta manual (CU 11, RF-42). */
   @Post()
+  @PermitirEmpleados('clientes')
   crear(@NegocioActual() negocio: Negocio, @Body() datos: DatosCliente = {}) {
     return this.fichas.crear(negocio.id, datos ?? {});
   }
 
   /** Ficha con historial (RF-43). */
   @Get(':clienteId')
+  @PermitirEmpleados('clientes')
   ficha(
     @NegocioActual() negocio: Negocio,
     @Param('clienteId', ParseUUIDPipe) clienteId: string,
@@ -83,6 +98,7 @@ export class ClienteController {
 
   /** Notas y datos de contacto (RF-44). */
   @Patch(':clienteId')
+  @PermitirEmpleados('clientes')
   actualizar(
     @NegocioActual() negocio: Negocio,
     @Param('clienteId', ParseUUIDPipe) clienteId: string,
