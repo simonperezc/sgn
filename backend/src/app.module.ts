@@ -12,6 +12,7 @@ import { ClientesModule } from './nucleo/clientes/clientes.module';
 import { ReservasModule } from './nucleo/reservas/reservas.module';
 import { FinanzasModule } from './nucleo/finanzas/finanzas.module';
 import { OdontologiaModule } from './modulos/odontologia/odontologia.module';
+import { claveCifrado } from './config/cifrado';
 import { opcionesSsl } from './config/ssl';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -21,19 +22,23 @@ import { AppService } from './app.service';
     ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        host: config.getOrThrow<string>('DB_HOST'),
-        port: Number(config.getOrThrow<string>('DB_PORT')),
-        database: config.getOrThrow<string>('DB_NAME'),
-        username: config.getOrThrow<string>('DB_USER'),
-        password: config.getOrThrow<string>('DB_PASSWORD'),
-        ssl: opcionesSsl(config.get<string>('DB_SSL')),
-        autoLoadEntities: true,
-        synchronize: false,
-        migrations: [__dirname + '/migrations/*.js'],
-        migrationsRun: config.get<string>('DB_MIGRATIONS_RUN') === 'true',
-      }),
+      useFactory: (config: ConfigService) => {
+        // Sin una clave válida no arranca: las notas no se podrían guardar ni leer (RNF-32).
+        claveCifrado(config.get<string>('CLAVE_CIFRADO'));
+        return {
+          type: 'postgres',
+          host: config.getOrThrow<string>('DB_HOST'),
+          port: Number(config.getOrThrow<string>('DB_PORT')),
+          database: config.getOrThrow<string>('DB_NAME'),
+          username: config.getOrThrow<string>('DB_USER'),
+          password: config.getOrThrow<string>('DB_PASSWORD'),
+          ssl: opcionesSsl(config.get<string>('DB_SSL')),
+          autoLoadEntities: true,
+          synchronize: false,
+          migrations: [__dirname + '/migrations/*.js'],
+          migrationsRun: config.get<string>('DB_MIGRATIONS_RUN') === 'true',
+        };
+      },
     }),
     NucleoModule,
     ConsentimientoModule,

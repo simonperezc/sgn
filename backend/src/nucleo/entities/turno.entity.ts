@@ -6,6 +6,7 @@ import {
   ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { textoCifrado } from '../../config/cifrado';
 import { Canal, EstadoTurno, ResultadoTurno } from './enums';
 import { Negocio } from './negocio.entity';
 import { Cliente } from './cliente.entity';
@@ -31,7 +32,13 @@ export class Turno {
   @Column({ type: 'enum', enum: Canal, enumName: 'canal' })
   canal: Canal;
 
-  @Column({ name: 'nota_cliente', type: 'text', nullable: true })
+  /** Cifrada en la base (RNF-32). */
+  @Column({
+    name: 'nota_cliente',
+    type: 'text',
+    nullable: true,
+    transformer: textoCifrado,
+  })
   notaCliente: string | null;
 
   @Column({
@@ -42,8 +49,13 @@ export class Turno {
   })
   resultado: ResultadoTurno | null;
 
-  /** Se cifrará en el Sprint 4 (RNF-32). */
-  @Column({ name: 'nota_cierre', type: 'text', nullable: true })
+  /** Cifrada en la base (RNF-32). */
+  @Column({
+    name: 'nota_cierre',
+    type: 'text',
+    nullable: true,
+    transformer: textoCifrado,
+  })
   notaCierre: string | null;
 
   @Column({ name: 'fecha_cierre', type: 'timestamptz', nullable: true })
