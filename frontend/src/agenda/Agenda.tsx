@@ -5,12 +5,17 @@ import { listarServicios, OperacionRechazadaError, type Servicio } from '../nego
 import { cancelarTurno, estadoDePago, listarTurnos, type Turno } from './api'
 import { fechaLarga, hoy, sumarDias } from './fechas'
 import AccionesCierre from './AccionesCierre'
+import NombreCliente from './NombreCliente'
 import TurnoForm from './TurnoForm'
 
 interface Props {
   idToken: string
   negocioId: string
   onSesionVencida: () => void
+  /** Sin el panel de clientes no se enlaza la ficha (CP-S5-15). */
+  verClientes: boolean
+  /** Sin el panel de servicios no se enlaza su pantalla. */
+  verServicios: boolean
 }
 
 type Modo = { tipo: 'nuevo' } | { tipo: 'editar'; turno: Turno } | null
@@ -18,7 +23,13 @@ type Modo = { tipo: 'nuevo' } | { tipo: 'editar'; turno: Turno } | null
 const ERROR_GENERAL = 'No pudimos cargar la agenda. Probá de nuevo en unos minutos.'
 
 /** Agenda diaria del negocio: alta, edición y cancelación (CU 5 y 6), cierre y cobro (CU 22). */
-export default function Agenda({ idToken, negocioId, onSesionVencida }: Props) {
+export default function Agenda({
+  idToken,
+  negocioId,
+  onSesionVencida,
+  verClientes,
+  verServicios,
+}: Props) {
   const [fecha, setFecha] = useState(hoy())
   const [turnos, setTurnos] = useState<Turno[] | null>(null)
   const [servicios, setServicios] = useState<Servicio[] | null>(null)
@@ -97,7 +108,12 @@ export default function Agenda({ idToken, negocioId, onSesionVencida }: Props) {
       {sinServicios && (
         <p className="aviso">
           Para agendar turnos, primero{' '}
-          <Link to={`/negocios/${negocioId}/servicios`}>registrá un servicio</Link>.
+          {verServicios ? (
+            <Link to={`/negocios/${negocioId}/servicios`}>registrá un servicio</Link>
+          ) : (
+            'el negocio tiene que registrar un servicio'
+          )}
+          .
         </p>
       )}
 
@@ -137,9 +153,11 @@ export default function Agenda({ idToken, negocioId, onSesionVencida }: Props) {
                   {turno.horaInicio}–{turno.horaFin}
                 </strong>{' '}
                 ·{' '}
-                <Link to={`/negocios/${negocioId}/clientes/${turno.cliente.id}`}>
-                  {turno.cliente.nombre}
-                </Link>{' '}
+                <NombreCliente
+                  negocioId={negocioId}
+                  cliente={turno.cliente}
+                  enlace={verClientes}
+                />{' '}
                 · {turno.servicio.nombre}
                 {turno.canal === 'WEB' && <span className="etiqueta"> · Reserva web</span>}
                 {cancelado && <span className="etiqueta"> Cancelado</span>}

@@ -29,6 +29,9 @@ export interface Negocio {
   contacto: string | null
   horarioDisponible: Horario | null
   plantilla: Plantilla
+  /** RF-56: el usuario es el dueño o trabaja en el negocio como empleado. */
+  rol: 'DUENO' | 'EMPLEADO'
+  /** Paneles que el usuario puede usar en este negocio (RF-55). */
   paneles: string[]
   tieneFoto: boolean
 }
