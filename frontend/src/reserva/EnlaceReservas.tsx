@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import './reserva.css'
 
-/** Enlace público del formulario de reserva para compartir con los clientes (CU 7). */
-export default function EnlaceReservas({ negocioId }: { negocioId: string }) {
-  const enlace = `${window.location.origin}/reservar/${negocioId}`
-  const [copiado, setCopiado] = useState<boolean | null>(null)
+/** Usuario del bot de Telegram de la plataforma (sin @). Opcional. */
+const BOT_TELEGRAM = import.meta.env.VITE_TELEGRAM_BOT?.replace(/^@/, '')
 
+function EnlaceCopiable({ titulo, enlace }: { titulo: string; enlace: string }) {
+  const [copiado, setCopiado] = useState<boolean | null>(null)
   return (
     <fieldset>
-      <legend>Enlace para que tus clientes reserven</legend>
+      <legend>{titulo}</legend>
       <div className="enlace-reservas">
         <code>{enlace}</code>
         <button
@@ -34,5 +34,26 @@ export default function EnlaceReservas({ negocioId }: { negocioId: string }) {
         </span>
       )}
     </fieldset>
+  )
+}
+
+/**
+ * Enlaces para compartir con los clientes: el formulario web (CU 7) y el bot
+ * de Telegram de la plataforma, que abre la conversación con este negocio (CU 9).
+ */
+export default function EnlaceReservas({ negocioId }: { negocioId: string }) {
+  return (
+    <>
+      <EnlaceCopiable
+        titulo="Enlace para que tus clientes reserven"
+        enlace={`${window.location.origin}/reservar/${negocioId}`}
+      />
+      {BOT_TELEGRAM && (
+        <EnlaceCopiable
+          titulo="Enlace para reservar por Telegram"
+          enlace={`https://t.me/${BOT_TELEGRAM}?start=${negocioId}`}
+        />
+      )}
+    </>
   )
 }

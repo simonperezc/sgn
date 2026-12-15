@@ -47,6 +47,13 @@ import {
 import { PagosService } from '../../src/nucleo/pagos/pagos.service';
 import { WebhookMercadoPagoController } from '../../src/nucleo/pagos/webhook-mercado-pago.controller';
 import { MercadoPagoFalso, SECRETO_WEBHOOK } from '../utils/mercado-pago-falso';
+import { CanalFalso, SECRETO_TELEGRAM } from '../utils/canal-falso';
+import { BotService } from '../../src/nucleo/mensajeria/bot/bot.service';
+import {
+  CANAL_MENSAJERIA,
+  type CanalMensajeria,
+} from '../../src/nucleo/mensajeria/canal-mensajeria';
+import { WebhookTelegramController } from '../../src/nucleo/mensajeria/telegram/webhook-telegram.controller';
 import { crearVerificadorDePrueba } from '../utils/tokens-cognito';
 
 /**
@@ -57,6 +64,7 @@ export async function crearAppDePrueba(
   ds: DataSource,
   opcionesLimite: ThrottlerModuleOptions = OPCIONES_LIMITE,
   mercadoPago: MercadoPagoCliente = new MercadoPagoFalso(),
+  canal: CanalMensajeria = new CanalFalso(),
 ): Promise<INestApplication<App>> {
   const modulo = await Test.createTestingModule({
     imports: [
@@ -67,6 +75,7 @@ export async function crearAppDePrueba(
         load: [
           () => ({
             MP_WEBHOOK_SECRET: SECRETO_WEBHOOK,
+            TELEGRAM_WEBHOOK_SECRET: SECRETO_TELEGRAM,
             FRONTEND_URL: 'https://sgn.ejemplo.uy',
           }),
         ],
@@ -82,6 +91,7 @@ export async function crearAppDePrueba(
       WebhookMercadoPagoController,
       FinanzasController,
       EmpleadoController,
+      WebhookTelegramController,
     ],
     providers: [
       NegocioService,
@@ -95,6 +105,8 @@ export async function crearAppDePrueba(
       ReservaPublicaService,
       PagosService,
       { provide: MERCADO_PAGO, useValue: mercadoPago },
+      { provide: CANAL_MENSAJERIA, useValue: canal },
+      BotService,
       ConsentimientoService,
       LimitePeticionesGuard,
       NegocioAccesoGuard,

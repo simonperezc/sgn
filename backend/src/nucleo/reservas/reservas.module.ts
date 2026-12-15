@@ -17,5 +17,6 @@ import { ReservaPublicaService } from './reserva-publica.service';
   ],
   controllers: [ReservaPublicaController],
   providers: [ReservaPublicaService, LimitePeticionesGuard],
+  exports: [ReservaPublicaService],
 })
 export class ReservasModule {}

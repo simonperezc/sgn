@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { ConsentimientoService } from '../../consentimiento/consentimiento.service';
 import { ConsentimientoInformado } from '../../consentimiento/entities/consentimiento-informado.entity';
 import { EstadoConsentimiento } from '../../consentimiento/entities/estado-consentimiento';
@@ -65,8 +65,18 @@ const PAGO_EN_LINEA_NO_DISPONIBLE = () =>
     motivo: 'PAGO_EN_LINEA_NO_DISPONIBLE',
   });
 
-/** Turnos futuros que un mismo teléfono puede tener reservados por la web en un negocio (RNF-11). */
+/**
+ * Turnos futuros que un mismo teléfono puede tener reservados en un negocio
+ * por los canales públicos, la web y el bot juntos (RNF-11).
+ */
 export const MAX_RESERVAS_WEB_POR_TELEFONO = 3;
+
+/** Canales públicos de reserva: comparten las reglas y el tope (CU 7, CU 9). */
+export interface OpcionesReserva {
+  canal: Canal.WEB | Canal.TELEGRAM;
+  /** Reserva por el bot: el chat queda vinculado a la ficha del cliente. */
+  telegramChatId?: string;
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_NOMBRE = 100;
@@ -210,13 +220,15 @@ export class ReservaPublicaService {
   }
 
   /**
-   * Reserva web (CU 7, pasos 7 a 9). Consentimiento, cliente, turno y pago se
-   * guardan en una sola transacción: si el horario se ocupó o algo falla, no
-   * queda ningún dato (RF-79). Sin consentimiento aceptado no se llama acá.
+   * Reserva web (CU 7, pasos 7 a 9) o por el bot (CU 9). Consentimiento,
+   * cliente, turno y pago se guardan en una sola transacción: si el horario se
+   * ocupó o algo falla, no queda ningún dato (RF-79). Sin consentimiento
+   * aceptado no se llama acá.
    */
   async reservar(
     negocioId: string,
     datos: DatosReserva,
+    opciones: OpcionesReserva = { canal: Canal.WEB },
   ): Promise<ReservaCreada> {
     const errores = validarReserva(datos);
     if (errores.length > 0) {
@@ -297,6 +309,12 @@ export class ReservaPublicaService {
         telefono,
       });
       await this.exigirBajoElTope(em, negocio.id, cliente.id);
+      // CU 9: el chat del bot queda vinculado a la ficha (RF-89, RF-90).
+      if (opciones.telegramChatId) {
+        await em.update(Cliente, cliente.id, {
+          telegramChatId: opciones.telegramChatId,
+        });
+      }
 
       await em.save(
         em.create(ConsentimientoInformado, {
@@ -319,7 +337,7 @@ export class ReservaPublicaService {
           retenidoHasta: enLinea
             ? new Date(Date.now() + RETENCION_MIN * 60_000)
             : null,
-          canal: Canal.WEB,
+          canal: opciones.canal,
           notaCliente: textoOpcional(datos.nota),
           nombreInformado: nombre,
         }),
@@ -422,7 +440,7 @@ export class ReservaPublicaService {
     });
   }
 
-  /** Tope de turnos futuros reservados por la web con un mismo teléfono (RNF-11). */
+  /** Tope de turnos futuros reservados por la web o el bot con un mismo teléfono (RNF-11). */
   private async exigirBajoElTope(
     em: EntityManager,
     negocioId: string,
@@ -432,7 +450,11 @@ export class ReservaPublicaService {
     const futuros = (
       await em.findBy(
         Turno,
-        turnosQueOcupan({ negocioId, clienteId, canal: Canal.WEB }),
+        turnosQueOcupan({
+          negocioId,
+          clienteId,
+          canal: In([Canal.WEB, Canal.TELEGRAM]),
+        }),
       )
     ).filter(
       (turno) =>
@@ -444,7 +466,7 @@ export class ReservaPublicaService {
       // Sin detalles: no se revela nada sobre el titular del teléfono (RNF-33).
       throw new ConflictException({
         message:
-          'No es posible reservar más turnos por la web con este teléfono. Comunicate con el negocio.',
+          'No es posible reservar más turnos en línea con este teléfono. Comunicate con el negocio.',
         motivo: 'LIMITE_RESERVAS',
       });
     }
