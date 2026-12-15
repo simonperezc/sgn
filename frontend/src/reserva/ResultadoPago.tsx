@@ -4,6 +4,7 @@ import { fechaLarga } from '../agenda/fechas'
 import { obtenerEstadoReserva, obtenerNegocioPublico, type EstadoReserva } from './api'
 import '../negocios/negocios.css'
 import './reserva.css'
+import VincularTelegram from './VincularTelegram'
 
 /** Cada cuánto se vuelve a consultar mientras el pago está sin resultado. */
 const INTERVALO_MS = 3000
@@ -104,6 +105,7 @@ export default function ResultadoPago() {
         <>
           <h2>¡Listo! Tu pago se aprobó y tu turno quedó confirmado</h2>
           {resumen}
+          <VincularTelegram negocioId={negocioId} />
         </>
       )
     } else if (reserva.estado === 'PENDIENTE') {

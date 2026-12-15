@@ -19,6 +19,7 @@ import PasoDatos, { type DatosCliente, type ErroresDatos } from './PasoDatos'
 import PasoPago from './PasoPago'
 import '../negocios/negocios.css'
 import './reserva.css'
+import VincularTelegram from './VincularTelegram'
 
 /** Se puede reservar hasta 60 días hacia adelante (igual que el backend). */
 const HORIZONTE_DIAS = 60
@@ -147,6 +148,7 @@ export default function Reserva() {
         <h2>¡Listo! Tu turno quedó reservado</h2>
         <ResumenReserva fecha={reserva.fecha} horario={reserva.horaInicio} servicio={reserva.servicio} />
         {reserva.metodoPago === 'EFECTIVO' && <p>El pago se hace en efectivo al llegar.</p>}
+        <VincularTelegram negocioId={negocio.id} />
         <p>
           Si necesitás cambiar o cancelar el turno, comunicate con el negocio
           {negocio.contacto ? `: ${negocio.contacto}` : '.'}

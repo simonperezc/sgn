@@ -90,3 +90,16 @@
 .reserva h2 {
   margin: 16px 0 8px;
 }
+
+/* Enlace con aspecto de botón (RF-99: recordatorios por Telegram). */
+a.boton-principal {
+  display: inline-block;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+a.boton-principal:hover {
+  color: #fff;
+}

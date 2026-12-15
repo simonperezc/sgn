@@ -55,6 +55,8 @@ const FECHAS_POR_PAGINA = 6;
 const HORARIOS_POR_FILA = 4;
 const MAX_NOMBRE = 100;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+/** Parámetro del enlace para vincular el chat desde la reserva web (RF-99). */
+export const PREFIJO_VINCULAR = 'vin_';
 
 type Paso =
   | 'INICIO'
@@ -68,7 +70,8 @@ type Paso =
   | 'CONFIRMACION'
   | 'CANCELAR_CONTACTO'
   | 'CANCELAR_ELEGIR'
-  | 'CANCELAR_CONFIRMAR';
+  | 'CANCELAR_CONFIRMAR'
+  | 'VINCULAR';
 
 type Respuesta = MensajeSaliente[];
 
@@ -242,7 +245,9 @@ export class BotService implements OnModuleInit {
     const aviso =
       dato !== undefined
         ? TEXTO.noVigente
-        : paso === 'CONTACTO' || paso === 'CANCELAR_CONTACTO'
+        : paso === 'CONTACTO' ||
+            paso === 'CANCELAR_CONTACTO' ||
+            paso === 'VINCULAR'
           ? TEXTO.necesitoTelefono
           : TEXTO.noEntendi;
     return [{ texto: aviso }, ...(await this.preguntar(c, negocio))];
@@ -324,6 +329,8 @@ export class BotService implements OnModuleInit {
         return null;
       case 'CANCELAR_CONTACTO':
         return m.contacto ? this.identificarParaCancelar(c, negocio, m) : null;
+      case 'VINCULAR':
+        return m.contacto ? this.vincular(c, negocio, m) : null;
       case 'CANCELAR_ELEGIR':
         if (clave === 'ct') return this.elegirTurnoACancelar(c, negocio, valor);
         if (dato === 'cc:no') return this.noCancelar(c);
@@ -356,6 +363,8 @@ export class BotService implements OnModuleInit {
       case 'CONTACTO':
       case 'CANCELAR_CONTACTO':
         return [this.pedirContacto()];
+      case 'VINCULAR':
+        return [this.pedirContactoParaVincular(negocio)];
       case 'PAGO':
         return [await this.formasDePago(c, negocio)];
       case 'CONFIRMACION':
@@ -373,8 +382,13 @@ export class BotService implements OnModuleInit {
   /** /start <negocioId>: el enlace del negocio abre la conversación (CU 9, paso 1). */
   private async iniciar(
     c: ConversacionBot,
-    negocioId: string | undefined,
+    parametro: string | undefined,
   ): Promise<Respuesta> {
+    // RF-99: "vin_<negocioId>" viene del botón de la reserva web.
+    const vincular = parametro?.startsWith(PREFIJO_VINCULAR) ?? false;
+    let negocioId = vincular
+      ? parametro?.slice(PREFIJO_VINCULAR.length)
+      : parametro;
     if (!negocioId) {
       if (!c.negocioId) {
         return [{ texto: TEXTO.sinNegocio }];
@@ -391,7 +405,49 @@ export class BotService implements OnModuleInit {
       return [{ texto: TEXTO.negocioInexistente }];
     }
     this.reiniciar(c, negocio.id);
+    if (vincular) {
+      c.paso = 'VINCULAR';
+      return [this.pedirContactoParaVincular(negocio)];
+    }
     return [this.menu(negocio, true)];
+  }
+
+  private pedirContactoParaVincular(negocio: Negocio): MensajeSaliente {
+    return {
+      texto: `Hola. Para recibir por acá los recordatorios y avisos de tus turnos en ${negocio.nombre}, tocá «Compartir mi teléfono». Usamos el mismo teléfono con el que reservaste.`,
+      pedirContacto: TEXTO.compartirTelefono,
+    };
+  }
+
+  /**
+   * RF-99: vincula el chat con la ficha del cliente que reservó por la web.
+   * La respuesta es la misma exista o no la ficha: no revela si el teléfono
+   * está registrado en el negocio (RNF-33).
+   */
+  private async vincular(
+    c: ConversacionBot,
+    negocio: Negocio,
+    m: MensajeEntrante,
+  ): Promise<Respuesta> {
+    const resultado = this.telefonoDelContacto(m);
+    if ('error' in resultado) {
+      return [
+        { texto: resultado.error, pedirContacto: TEXTO.compartirTelefono },
+      ];
+    }
+    await this.dataSource
+      .getRepository(Cliente)
+      .update(
+        { negocioId: negocio.id, telefono: resultado.telefono },
+        { telegramChatId: c.chatId },
+      );
+    this.reiniciar(c);
+    return [
+      {
+        texto: `Listo. Si tenés turnos en ${negocio.nombre} con ese teléfono, te vamos a avisar por acá: recordatorios 24 y 2 horas antes, y cualquier cambio del negocio.`,
+      },
+      this.menu(negocio),
+    ];
   }
 
   private menu(negocio: Negocio, saludo = false): MensajeSaliente {
