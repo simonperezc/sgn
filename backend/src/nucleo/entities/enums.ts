@@ -60,3 +60,25 @@ export enum PeriodoMeta {
   MENSUAL = 'MENSUAL',
   ANUAL = 'ANUAL',
 }
+
+/** Mensajes al cliente sobre un turno (RF-33, RF-34; avisos del negocio). */
+export enum TipoMensajeTurno {
+  RECORDATORIO_24H = 'RECORDATORIO_24H',
+  RECORDATORIO_2H = 'RECORDATORIO_2H',
+  CONFIRMACION = 'CONFIRMACION',
+  CAMBIO = 'CAMBIO',
+  CANCELACION = 'CANCELACION',
+}
+
+/** PENDIENTE: tomado para enviar; SIN_CANAL: el cliente no tiene Telegram vinculado. */
+export enum EstadoMensajeTurno {
+  PENDIENTE = 'PENDIENTE',
+  ENVIADO = 'ENVIADO',
+  FALLIDO = 'FALLIDO',
+  SIN_CANAL = 'SIN_CANAL',
+}
+
+/** Avisos al negocio (RF-36). */
+export enum TipoNotificacion {
+  CANCELACION_CLIENTE = 'CANCELACION_CLIENTE',
+}

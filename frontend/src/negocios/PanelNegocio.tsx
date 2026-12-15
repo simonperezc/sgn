@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import type { Negocio, Plantilla } from './api'
 import AvisoPendientes from '../agenda/AvisoPendientes'
+import AvisoNotificaciones from '../notificaciones/AvisoNotificaciones'
 import FotoNegocio from './FotoNegocio'
 import { NOMBRE_PANEL, PANELES_DISPONIBLES, puedeUsar } from './paneles'
 
@@ -27,7 +28,10 @@ export default function PanelNegocio({ idToken, negocio }: Props) {
       <h2>{negocio.nombre}</h2>
       {!esDueno && <p className="etiqueta">Trabajás en este negocio como empleado.</p>}
       {puedeUsar(negocio, 'agenda') && (
-        <AvisoPendientes idToken={idToken} negocioId={negocio.id} />
+        <>
+          <AvisoNotificaciones idToken={idToken} negocioId={negocio.id} />
+          <AvisoPendientes idToken={idToken} negocioId={negocio.id} />
+        </>
       )}
       <p>Plantilla: {NOMBRE_PLANTILLA[negocio.plantilla]}</p>
       {negocio.direccion && <p>Dirección: {negocio.direccion}</p>}

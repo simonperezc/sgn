@@ -11,6 +11,8 @@ import { MetaFinanciera } from './entities/meta-financiera.entity';
 import { MovimientoFinanciero } from './entities/movimiento-financiero.entity';
 import { Empleado } from './entities/empleado.entity';
 import { ConversacionBot } from './entities/conversacion-bot.entity';
+import { MensajeTurno } from './entities/mensaje-turno.entity';
+import { Notificacion } from './entities/notificacion.entity';
 import { ClienteService } from './cliente.service';
 
 /** Núcleo común: entidades base de las que dependen los módulos por rubro. */
@@ -28,6 +30,8 @@ import { ClienteService } from './cliente.service';
       MetaFinanciera,
       Empleado,
       ConversacionBot,
+      MensajeTurno,
+      Notificacion,
     ]),
   ],
   providers: [ClienteService],
