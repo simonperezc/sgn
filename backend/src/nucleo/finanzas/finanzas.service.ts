@@ -259,7 +259,7 @@ export class FinanzasService {
     }
     if (movimiento.origen !== OrigenMovimiento.MANUAL) {
       throw new ConflictException(
-        'Los ingresos de pagos de turnos se registran solos y no se pueden modificar.',
+        'Los movimientos de pagos y devoluciones de turnos se registran solos y no se pueden modificar.',
       );
     }
     return movimiento;

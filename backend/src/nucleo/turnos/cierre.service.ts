@@ -271,6 +271,57 @@ export class CierreService {
     return this.turnos.vista(turnoId);
   }
 
+  /**
+   * RF-100: registra que el negocio devolvió el pago de un turno cancelado
+   * (pago a devolver). El pago pasa a DEVUELTO y, si había generado un
+   * ingreso, se registra un gasto por el mismo monto: los ingresos de pagos
+   * no se editan. La devolución en sí se hace fuera del sistema (Mercado Pago
+   * o en mano).
+   */
+  async devolver(negocio: Negocio, turnoId: string): Promise<TurnoVista> {
+    await this.dataSource.transaction(async (em) => {
+      const turno = await this.delNegocio(em, negocio.id, turnoId);
+      const pago = await em.findOne(Pago, {
+        where: { turnoId: turno.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (
+        turno.estado !== EstadoTurno.CANCELADO ||
+        pago?.estado !== EstadoPago.APROBADO
+      ) {
+        throw new ConflictException({
+          message:
+            pago?.estado === EstadoPago.DEVUELTO
+              ? 'La devolución ya está registrada.'
+              : 'Este turno no tiene un pago a devolver.',
+          motivo: 'SIN_PAGO_A_DEVOLVER',
+        });
+      }
+      pago.estado = EstadoPago.DEVUELTO;
+      await em.save(pago);
+      const ingreso = await em.findOneBy(MovimientoFinanciero, {
+        pagoId: pago.id,
+        tipo: TipoMovimiento.INGRESO,
+      });
+      if (ingreso) {
+        const servicio = await em.findOneByOrFail(Servicio, {
+          id: turno.servicioId,
+        });
+        await em.save(
+          em.create(MovimientoFinanciero, {
+            negocioId: negocio.id,
+            tipo: TipoMovimiento.GASTO,
+            monto: ingreso.monto,
+            concepto: `Devolución: ${servicio.nombre} (${turno.fecha} ${turno.horaInicio.slice(0, 5)})`,
+            fecha: ahoraEnUruguay().fecha,
+            origen: OrigenMovimiento.DEVOLUCION,
+          }),
+        );
+      }
+    });
+    return this.turnos.vista(turnoId);
+  }
+
   /** RNF-7 (CP-S4-74): un turno de otro negocio responde como inexistente. */
   private async delNegocio(
     em: EntityManager,
