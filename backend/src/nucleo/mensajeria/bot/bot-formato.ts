@@ -53,3 +53,18 @@ export function minutosHasta(
     86_400_000;
   return dias * 1440 + aMinutos(hora.slice(0, 5)) - aMinutos(ahora.hora);
 }
+
+/** RF-35: el cliente puede cancelar hasta 23 horas antes del turno. */
+export const HORAS_LIMITE_CANCELACION = 23;
+
+/**
+ * CP-S5-60 a 63: se permite si faltan 23 horas o más; se rechaza con menos
+ * o si el turno ya empezó.
+ */
+export function cancelacionPermitida(
+  fecha: string,
+  hora: string,
+  ahora = ahoraEnUruguay(),
+): boolean {
+  return minutosHasta(fecha, hora, ahora) >= HORAS_LIMITE_CANCELACION * 60;
+}

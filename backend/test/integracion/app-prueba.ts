@@ -54,6 +54,9 @@ import {
   type CanalMensajeria,
 } from '../../src/nucleo/mensajeria/canal-mensajeria';
 import { WebhookTelegramController } from '../../src/nucleo/mensajeria/telegram/webhook-telegram.controller';
+import { RecordatoriosService } from '../../src/nucleo/mensajeria/recordatorios/recordatorios.service';
+import { NotificacionController } from '../../src/nucleo/notificaciones/notificacion.controller';
+import { NotificacionService } from '../../src/nucleo/notificaciones/notificacion.service';
 import { crearVerificadorDePrueba } from '../utils/tokens-cognito';
 
 /**
@@ -92,6 +95,7 @@ export async function crearAppDePrueba(
       FinanzasController,
       EmpleadoController,
       WebhookTelegramController,
+      NotificacionController,
     ],
     providers: [
       NegocioService,
@@ -107,6 +111,8 @@ export async function crearAppDePrueba(
       { provide: MERCADO_PAGO, useValue: mercadoPago },
       { provide: CANAL_MENSAJERIA, useValue: canal },
       BotService,
+      RecordatoriosService,
+      NotificacionService,
       ConsentimientoService,
       LimitePeticionesGuard,
       NegocioAccesoGuard,

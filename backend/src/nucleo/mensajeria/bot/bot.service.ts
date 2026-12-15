@@ -13,10 +13,16 @@ import { turnosQueOcupan } from '../../agenda/vigencia';
 import { normalizarTelefono } from '../../clientes/telefono';
 import { Cliente } from '../../entities/cliente.entity';
 import { ConversacionBot } from '../../entities/conversacion-bot.entity';
-import { Canal, EstadoTurno, MetodoPago } from '../../entities/enums';
+import {
+  Canal,
+  EstadoTurno,
+  MetodoPago,
+  TipoNotificacion,
+} from '../../entities/enums';
 import { Negocio } from '../../entities/negocio.entity';
 import { Servicio } from '../../entities/servicio.entity';
 import { Turno } from '../../entities/turno.entity';
+import { Notificacion } from '../../entities/notificacion.entity';
 import {
   MERCADO_PAGO,
   type MercadoPagoCliente,
@@ -35,12 +41,16 @@ import {
   type MensajeEntrante,
   type MensajeSaliente,
 } from '../canal-mensajeria';
-import { fechaCorta, fechaLarga, minutosHasta } from './bot-formato';
+import {
+  cancelacionPermitida,
+  fechaCorta,
+  fechaLarga,
+  HORAS_LIMITE_CANCELACION,
+  minutosHasta,
+} from './bot-formato';
 
 /** Una conversación sin actividad durante este tiempo vuelve a empezar. */
 export const VENCIMIENTO_MIN = 30;
-/** RF-35: el cliente puede cancelar hasta 23 horas antes del turno. */
-export const HORAS_LIMITE_CANCELACION = 23;
 const FECHAS_POR_PAGINA = 6;
 const HORARIOS_POR_FILA = 4;
 const MAX_NOMBRE = 100;
@@ -70,6 +80,7 @@ const TEXTO = {
   noEntendi:
     'No entendí tu mensaje. Usá los botones o escribí /reservar para pedir un turno o /cancelar para cancelar uno.',
   noVigente: 'Esa opción ya no está disponible.',
+  yaCancelado: 'Ese turno ya está cancelado.',
   vencida: 'La conversación anterior venció. Empecemos de nuevo.',
   error:
     'Tuvimos un problema y no pudimos completar tu pedido. Probá de nuevo en unos minutos.',
@@ -190,6 +201,10 @@ export class BotService implements OnModuleInit {
 
     if (comando === '/start') {
       return this.iniciar(c, parametro);
+    }
+    if (dato?.startsWith('rc:')) {
+      // Botón del recordatorio de 24 horas (CU 10, paso 3).
+      return this.cancelarDesdeRecordatorio(c, dato.slice(3));
     }
     const negocio = c.negocioId
       ? await this.dataSource
@@ -913,6 +928,49 @@ export class BotService implements OnModuleInit {
         ...(await this.empezarCancelacion(c, negocio)),
       ];
     }
+    return this.confirmarCancelacion(c, negocio, turno);
+  }
+
+  /**
+   * Cancelación desde el botón del recordatorio de 24 horas (CU 10, pasos 3
+   * a 5). Vale aunque el chat esté hablando con otro negocio.
+   */
+  private async cancelarDesdeRecordatorio(
+    c: ConversacionBot,
+    turnoId: string,
+  ): Promise<Respuesta> {
+    const turno = /^[0-9a-f-]{36}$/i.test(turnoId)
+      ? await this.dataSource.getRepository(Turno).findOne({
+          where: { id: turnoId, cliente: { telegramChatId: c.chatId } },
+          relations: { servicio: true, negocio: true },
+        })
+      : null;
+    if (!turno) {
+      return [{ texto: TEXTO.noVigente }];
+    }
+    this.reiniciar(c, turno.negocioId);
+    c.datos = { clienteId: turno.clienteId };
+    if (turno.estado === EstadoTurno.CANCELADO) {
+      this.reiniciar(c);
+      return [{ texto: TEXTO.yaCancelado }];
+    }
+    const vigente = await this.turnoDelCliente(
+      turno.negocio,
+      turno.clienteId,
+      turno.id,
+    );
+    if (!vigente) {
+      this.reiniciar(c);
+      return [{ texto: TEXTO.noVigente }];
+    }
+    return this.confirmarCancelacion(c, turno.negocio, vigente);
+  }
+
+  private confirmarCancelacion(
+    c: ConversacionBot,
+    negocio: Negocio,
+    turno: Turno,
+  ): Respuesta {
     if (!this.cancelableAhora(turno)) {
       return this.fueraDeLimite(c, negocio);
     }
@@ -932,10 +990,7 @@ export class BotService implements OnModuleInit {
   }
 
   private cancelableAhora(turno: Turno): boolean {
-    return (
-      minutosHasta(turno.fecha, turno.horaInicio) >=
-      HORAS_LIMITE_CANCELACION * 60
-    );
+    return cancelacionPermitida(turno.fecha, turno.horaInicio);
   }
 
   /** CP-S5-44: con menos de 23 horas, el turno sigue confirmado. */
@@ -956,14 +1011,23 @@ export class BotService implements OnModuleInit {
   ): Promise<Respuesta> {
     const resultado = await this.dataSource.transaction(async (em) => {
       const turno = await em.findOne(Turno, {
-        where: turnosQueOcupan({
+        where: {
           id: c.datos.turnoId,
           negocioId: negocio.id,
           clienteId: c.datos.clienteId,
-        }),
+        },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!turno || minutosHasta(turno.fecha, turno.horaInicio) <= 0) {
+      if (turno?.estado === EstadoTurno.CANCELADO) {
+        return 'YA_CANCELADO' as const;
+      }
+      const ocupa =
+        turno && (await em.existsBy(Turno, turnosQueOcupan({ id: turno.id })));
+      if (
+        !turno ||
+        !ocupa ||
+        minutosHasta(turno.fecha, turno.horaInicio) <= 0
+      ) {
         return 'NO_VIGENTE' as const;
       }
       if (!this.cancelableAhora(turno)) {
@@ -973,6 +1037,18 @@ export class BotService implements OnModuleInit {
         estado: EstadoTurno.CANCELADO,
         retenidoHasta: null,
       });
+      // RF-36: aviso al negocio, una sola vez por turno (CP-S5-67).
+      await em
+        .createQueryBuilder()
+        .insert()
+        .into(Notificacion)
+        .values({
+          negocioId: negocio.id,
+          turnoId: turno.id,
+          tipo: TipoNotificacion.CANCELACION_CLIENTE,
+        })
+        .orIgnore()
+        .execute();
       turno.servicio = await em.findOneByOrFail(Servicio, {
         id: turno.servicioId,
       });
@@ -981,6 +1057,10 @@ export class BotService implements OnModuleInit {
     if (resultado === 'NO_VIGENTE') {
       this.reiniciar(c);
       return [{ texto: TEXTO.noVigente }];
+    }
+    if (resultado === 'YA_CANCELADO') {
+      this.reiniciar(c);
+      return [{ texto: TEXTO.yaCancelado }];
     }
     if (resultado === 'FUERA_DE_LIMITE') {
       return this.fueraDeLimite(c, negocio);

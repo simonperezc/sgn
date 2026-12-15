@@ -21,6 +21,7 @@ import PanelNegocio from './PanelNegocio'
 import Servicios from './Servicios'
 import Finanzas from '../finanzas/Finanzas'
 import Empleados from '../empleados/Empleados'
+import Notificaciones from '../notificaciones/Notificaciones'
 import { puedeUsar } from './paneles'
 import type { Errores } from './validacion'
 import './negocios.css'
@@ -311,6 +312,21 @@ export default function AreaNegocios({
               <ConNegocio negocios={negocios} panel="servicios">
                 {(negocio) => (
                   <Servicios
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/notificaciones"
+            element={
+              <ConNegocio negocios={negocios} panel="agenda">
+                {(negocio) => (
+                  <Notificaciones
                     key={negocio.id}
                     idToken={idToken}
                     negocioId={negocio.id}
