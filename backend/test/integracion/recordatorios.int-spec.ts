@@ -349,6 +349,88 @@ describe('Recordatorios y cancelación por el cliente (CU 10)', () => {
     });
   });
 
+  describe('Vinculación de Telegram desde la reserva web (RF-99)', () => {
+    const contacto = (chat: string, telefono: string, usuario = chat) =>
+      api()
+        .post('/webhooks/telegram')
+        .set('X-Telegram-Bot-Api-Secret-Token', SECRETO_TELEGRAM)
+        .send({
+          update_id: ++actualizacion,
+          message: {
+            chat: { id: Number(chat), type: 'private' },
+            from: { id: Number(chat) },
+            contact: { phone_number: telefono, user_id: Number(usuario) },
+          },
+        })
+        .expect(200);
+
+    async function reservarPorLaWeb(): Promise<string> {
+      const politica = await api()
+        .get(`/publico/negocios/${negocio.id}/politica`)
+        .expect(200);
+      const reserva = await api()
+        .post(`/publico/negocios/${negocio.id}/reservas`)
+        .send({
+          servicioId: consulta.id,
+          fecha: EN_TRES_DIAS,
+          horaInicio: '15:00',
+          nombre: 'Ana',
+          telefono: '099 111 222',
+          politicaId: (politica.body as { id: string }).id,
+          metodoPago: 'EFECTIVO',
+        })
+        .expect(201);
+      return (reserva.body as { reservaId: string }).reservaId;
+    }
+
+    it('CP-S5-78: el cliente que reservó por la web vincula su Telegram y recibe el recordatorio de 24 horas', async () => {
+      await reservarPorLaWeb();
+
+      await texto(ANA, `/start vin_${negocio.id}`);
+      expect(canal.ultimo(ANA).pedirContacto).toBe('Compartir mi teléfono');
+      await contacto(ANA, '+59899111222');
+
+      expect(canal.de(ANA).slice(-2)[0].texto).toMatch(
+        /^Listo\. Si tenés turnos en Consultorio Pérez con ese teléfono, te vamos a avisar por acá/,
+      );
+      expect(
+        (
+          await ds
+            .getRepository(Cliente)
+            .findOneByOrFail({ telefono: '+59899111222' })
+        ).telegramChatId,
+      ).toBe(ANA);
+      await ejecutarA(EN_TRES_DIAS, '15:00', 24 * 60);
+      expect(canal.ultimo(ANA).texto).toMatch(/^Recordatorio: tenés turno/);
+    });
+
+    it('con un teléfono sin ficha responde lo mismo y no crea ni vincula ningún cliente (RNF-33)', async () => {
+      await texto(ANA, `/start vin_${negocio.id}`);
+      await contacto(ANA, '+59899111222');
+
+      expect(canal.de(ANA).slice(-2)[0].texto).toMatch(
+        /^Listo\. Si tenés turnos en Consultorio Pérez con ese teléfono/,
+      );
+      expect(await ds.getRepository(Cliente).count()).toBe(0);
+    });
+
+    it('no vincula el contacto de otra persona', async () => {
+      await reservarPorLaWeb();
+
+      await texto(ANA, `/start vin_${negocio.id}`);
+      await contacto(ANA, '+59899111222', '999');
+
+      expect(canal.ultimo(ANA).texto).toMatch(/Ese contacto no es el tuyo/);
+      expect(
+        (
+          await ds
+            .getRepository(Cliente)
+            .findOneByOrFail({ telefono: '+59899111222' })
+        ).telegramChatId,
+      ).toBeNull();
+    });
+  });
+
   describe('Cancelación desde el recordatorio (RF-35, RF-36)', () => {
     async function cancelarDesdeRecordatorio(): Promise<Turno> {
       const ana = await clienteConChat();
