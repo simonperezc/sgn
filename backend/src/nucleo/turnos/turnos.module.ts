@@ -9,5 +9,6 @@ import { TurnoService } from './turno.service';
   imports: [NegociosModule],
   controllers: [TurnoController],
   providers: [TurnoService, CierreService],
+  exports: [TurnoService],
 })
 export class TurnosModule {}

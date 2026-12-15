@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, QueryFailedError } from 'typeorm';
@@ -13,8 +14,11 @@ import {
   EstadoTurno,
   MetodoPago,
   ResultadoTurno,
+  EstadoMensajeTurno,
+  TipoMensajeTurno,
 } from '../entities/enums';
 import { Pago } from '../entities/pago.entity';
+import { MensajeTurno } from '../entities/mensaje-turno.entity';
 import { Negocio } from '../entities/negocio.entity';
 import { Servicio } from '../entities/servicio.entity';
 import { Turno } from '../entities/turno.entity';
@@ -66,12 +70,35 @@ export interface TurnoVista {
   resultado: ResultadoTurno | null;
   notaCierre: string | null;
   fechaCierre: Date | null;
+  /**
+   * Último aviso al cliente por un alta, cambio o cancelación del negocio:
+   * enviado, fallido o sin Telegram vinculado; nulo si no hubo aviso.
+   */
+  avisoCliente: EstadoMensajeTurno | null;
 }
+
+/** Algo que hizo el negocio con un turno y que se le avisa al cliente. */
+export interface EventoTurno {
+  turnoId: string;
+  tipo: 'CREADO' | 'MODIFICADO' | 'CANCELADO';
+}
+
+export type OyenteDeTurno = (evento: EventoTurno) => Promise<void>;
+
+const TIPOS_AVISO = [
+  TipoMensajeTurno.CONFIRMACION,
+  TipoMensajeTurno.CAMBIO,
+  TipoMensajeTurno.CANCELACION,
+];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_NOTA = 500;
 
-export function aVista(turno: Turno, pago?: Pago | null): TurnoVista {
+export function aVista(
+  turno: Turno,
+  pago?: Pago | null,
+  avisoCliente: EstadoMensajeTurno | null = null,
+): TurnoVista {
   return {
     id: turno.id,
     fecha: turno.fecha,
@@ -95,6 +122,7 @@ export function aVista(turno: Turno, pago?: Pago | null): TurnoVista {
     resultado: turno.resultado,
     notaCierre: turno.notaCierre,
     fechaCierre: turno.fechaCierre,
+    avisoCliente,
   };
 }
 
@@ -186,7 +214,42 @@ function exigirFuturo(fecha: string, horaInicio: string): void {
 
 @Injectable()
 export class TurnoService {
+  private readonly logger = new Logger(TurnoService.name);
+  private readonly oyentes: OyenteDeTurno[] = [];
+
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+
+  /**
+   * Registra a quien quiere enterarse de lo que el negocio hace con los
+   * turnos, por ejemplo los avisos al cliente. La agenda no depende de la
+   * mensajería: la dependencia va de los avisos a la agenda.
+   */
+  alCambiarTurno(oyente: OyenteDeTurno): void {
+    this.oyentes.push(oyente);
+  }
+
+  /** Después de guardar: un aviso que falla no deshace el cambio. */
+  private async avisar(evento: EventoTurno): Promise<void> {
+    for (const oyente of this.oyentes) {
+      await oyente(evento).catch((error: unknown) =>
+        this.logger.warn(
+          `No se pudo avisar el cambio del turno: ${String(error)}`,
+        ),
+      );
+    }
+  }
+
+  /** Último aviso al cliente de cada turno. */
+  private async avisos(
+    turnoIds: string[],
+  ): Promise<Map<string, EstadoMensajeTurno>> {
+    if (turnoIds.length === 0) return new Map();
+    const mensajes = await this.dataSource.getRepository(MensajeTurno).find({
+      where: { turnoId: In(turnoIds), tipo: In(TIPOS_AVISO) },
+      order: { creadoEn: 'ASC' },
+    });
+    return new Map(mensajes.map((m) => [m.turnoId, m.estado]));
+  }
 
   /** Agenda de un día del negocio, incluidos los cancelados. */
   async listar(negocioId: string, fecha: unknown): Promise<TurnoVista[]> {
@@ -207,7 +270,10 @@ export class TurnoService {
           .findBy({ turnoId: In(turnos.map((turno) => turno.id)) })
       : [];
     const porTurno = new Map(pagos.map((pago) => [pago.turnoId, pago]));
-    return turnos.map((turno) => aVista(turno, porTurno.get(turno.id)));
+    const avisos = await this.avisos(turnos.map((turno) => turno.id));
+    return turnos.map((turno) =>
+      aVista(turno, porTurno.get(turno.id), avisos.get(turno.id) ?? null),
+    );
   }
 
   /** Alta manual (CU 5, RF-24): el turno queda confirmado. */
@@ -261,6 +327,8 @@ export class TurnoService {
       );
       return turno.id;
     });
+    // RF-98: aviso al cliente del turno que le dio el negocio.
+    await this.avisar({ turnoId: id, tipo: 'CREADO' });
     return this.vista(id);
   }
 
@@ -277,46 +345,60 @@ export class TurnoService {
       'notaCliente' in datos ? validarNota(datos.notaCliente) : null,
     ]);
 
-    await this.dataSource.transaction(async (em) => {
-      const turno = await this.turnoVigente(em, negocio.id, turnoId);
-      const fecha = (datos.fecha as string | undefined) ?? turno.fecha;
-      const horaInicio =
-        (datos.horaInicio as string | undefined) ??
-        turno.horaInicio.slice(0, 5);
-      const cambiaServicio =
-        'servicioId' in datos && datos.servicioId !== turno.servicioId;
-      const servicio = cambiaServicio
-        ? await this.servicioActivo(em, negocio.id, datos.servicioId as string)
-        : await em.findOneByOrFail(Servicio, { id: turno.servicioId });
-      const cambiaHorario =
-        fecha !== turno.fecha || horaInicio !== turno.horaInicio.slice(0, 5);
+    const cambioParaElCliente = await this.dataSource.transaction(
+      async (em) => {
+        const turno = await this.turnoVigente(em, negocio.id, turnoId);
+        const fecha = (datos.fecha as string | undefined) ?? turno.fecha;
+        const horaInicio =
+          (datos.horaInicio as string | undefined) ??
+          turno.horaInicio.slice(0, 5);
+        const cambiaServicio =
+          'servicioId' in datos && datos.servicioId !== turno.servicioId;
+        const servicio = cambiaServicio
+          ? await this.servicioActivo(
+              em,
+              negocio.id,
+              datos.servicioId as string,
+            )
+          : await em.findOneByOrFail(Servicio, { id: turno.servicioId });
+        const cambiaHorario =
+          fecha !== turno.fecha || horaInicio !== turno.horaInicio.slice(0, 5);
 
-      if (cambiaHorario) {
-        exigirFuturo(fecha, horaInicio);
-      }
-      if (cambiaHorario || cambiaServicio) {
-        await bloquearFechas(em, negocio.id, [turno.fecha, fecha]);
-        await this.exigirDisponible(
-          em,
-          negocio,
-          fecha,
-          horaInicio,
-          servicio.duracionMin,
-          turno.id,
+        if (cambiaHorario) {
+          exigirFuturo(fecha, horaInicio);
+        }
+        if (cambiaHorario || cambiaServicio) {
+          await bloquearFechas(em, negocio.id, [turno.fecha, fecha]);
+          await this.exigirDisponible(
+            em,
+            negocio,
+            fecha,
+            horaInicio,
+            servicio.duracionMin,
+            turno.id,
+          );
+        }
+
+        turno.fecha = fecha;
+        turno.horaInicio = horaInicio;
+        turno.horaFin = aHora(
+          rangoDelTurno(horaInicio, servicio.duracionMin).fin,
         );
-      }
-
-      turno.fecha = fecha;
-      turno.horaInicio = horaInicio;
-      turno.horaFin = aHora(
-        rangoDelTurno(horaInicio, servicio.duracionMin).fin,
-      );
-      turno.servicioId = servicio.id;
-      if ('notaCliente' in datos) {
-        turno.notaCliente = textoOpcional(datos.notaCliente);
-      }
-      await em.save(turno);
-    });
+        turno.servicioId = servicio.id;
+        if ('notaCliente' in datos) {
+          turno.notaCliente = textoOpcional(datos.notaCliente);
+        }
+        if (cambiaHorario || cambiaServicio) {
+          turno.cambiadoPorNegocio = true;
+        }
+        await em.save(turno);
+        return cambiaHorario || cambiaServicio;
+      },
+    );
+    // RF-98: solo si cambió algo que le importa al cliente (CP-S5-74).
+    if (cambioParaElCliente) {
+      await this.avisar({ turnoId, tipo: 'MODIFICADO' });
+    }
     return this.vista(turnoId);
   }
 
@@ -327,6 +409,7 @@ export class TurnoService {
       turno.estado = EstadoTurno.CANCELADO;
       await em.save(turno);
     });
+    await this.avisar({ turnoId, tipo: 'CANCELADO' });
     return this.vista(turnoId);
   }
 
@@ -339,7 +422,8 @@ export class TurnoService {
     const pago = await this.dataSource
       .getRepository(Pago)
       .findOneBy({ turnoId: turno.id });
-    return aVista(turno, pago);
+    const avisos = await this.avisos([turno.id]);
+    return aVista(turno, pago, avisos.get(turno.id) ?? null);
   }
 
   /** El turno debe ser del negocio (RNF-7, CP-S3-41) y no estar cancelado. */

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { NucleoModule } from '../nucleo.module';
 import { PagosModule } from '../pagos/pagos.module';
 import { ReservasModule } from '../reservas/reservas.module';
+import { TurnosModule } from '../turnos/turnos.module';
+import { AvisosClienteService } from './avisos/avisos-cliente.service';
 import { BotService } from './bot/bot.service';
 import { RecordatoriosService } from './recordatorios/recordatorios.service';
 import { RecordatoriosTarea } from './recordatorios/recordatorios.tarea';
@@ -14,7 +16,7 @@ import { WebhookTelegramController } from './telegram/webhook-telegram.controlle
  * interfaz (RNF-27): hoy Telegram.
  */
 @Module({
-  imports: [NucleoModule, ReservasModule, PagosModule],
+  imports: [NucleoModule, ReservasModule, PagosModule, TurnosModule],
   controllers: [WebhookTelegramController],
   providers: [
     TelegramApi,
@@ -22,6 +24,7 @@ import { WebhookTelegramController } from './telegram/webhook-telegram.controlle
     BotService,
     RecordatoriosService,
     RecordatoriosTarea,
+    AvisosClienteService,
   ],
   exports: [BotService, CANAL_MENSAJERIA],
 })

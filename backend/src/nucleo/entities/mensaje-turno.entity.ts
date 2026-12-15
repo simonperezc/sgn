@@ -25,7 +25,8 @@ export class MensajeTurno {
   @Column({ name: 'turno_id', type: 'uuid' })
   turnoId: string;
 
-  @ManyToOne(() => Turno, { nullable: false, onDelete: 'RESTRICT' })
+  // Es el registro de mensajes del turno: se va con él.
+  @ManyToOne(() => Turno, { nullable: false, onDelete: 'CASCADE' })
   @JoinColumn({ name: 'turno_id' })
   turno: Turno;
 
