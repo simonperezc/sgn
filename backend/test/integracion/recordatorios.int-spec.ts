@@ -300,10 +300,13 @@ describe('Recordatorios y cancelación por el cliente (CU 10)', () => {
         .set('Authorization', auth())
         .send({ fecha: EN_CINCO_DIAS, horaInicio: '10:00' })
         .expect(200);
+      const recordatorios = () =>
+        canal.de(ANA).filter((m) => m.texto.startsWith('Recordatorio'));
       await ejecutarA(EN_TRES_DIAS, '15:00', 24 * 60);
-      expect(canal.enviados).toHaveLength(0);
+      expect(recordatorios()).toHaveLength(0);
 
       await ejecutarA(EN_CINCO_DIAS, '10:00', 24 * 60);
+      expect(recordatorios()).toHaveLength(1);
       expect(canal.ultimo(ANA).texto).toMatch(/a las 10:00\./);
     });
 

@@ -989,8 +989,14 @@ export class BotService implements OnModuleInit {
     ];
   }
 
+  /**
+   * RF-35: hasta 23 horas antes. Si el negocio cambió la fecha, la hora o el
+   * servicio, el cliente puede cancelar hasta el inicio (decisión del sprint).
+   */
   private cancelableAhora(turno: Turno): boolean {
-    return cancelacionPermitida(turno.fecha, turno.horaInicio);
+    return turno.cambiadoPorNegocio
+      ? minutosHasta(turno.fecha, turno.horaInicio) > 0
+      : cancelacionPermitida(turno.fecha, turno.horaInicio);
   }
 
   /** CP-S5-44: con menos de 23 horas, el turno sigue confirmado. */

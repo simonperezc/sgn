@@ -107,6 +107,13 @@ export class Turno {
   @JoinColumn({ name: 'servicio_id' })
   servicio: Servicio;
 
+  /**
+   * El negocio cambió la fecha, la hora o el servicio: el cliente puede
+   * cancelarlo por el bot sin el límite de 23 horas, hasta el inicio.
+   */
+  @Column({ name: 'cambiado_por_negocio', default: false })
+  cambiadoPorNegocio: boolean;
+
   @CreateDateColumn({ name: 'creado_en', type: 'timestamptz' })
   creadoEn: Date;
 }

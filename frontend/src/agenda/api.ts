@@ -27,6 +27,20 @@ export interface Turno {
   resultado: ResultadoTurno | null
   notaCierre: string | null
   fechaCierre: string | null
+  /** RF-98: último aviso al cliente por un alta, cambio o cancelación del negocio. */
+  avisoCliente: 'PENDIENTE' | 'ENVIADO' | 'FALLIDO' | 'SIN_CANAL' | null
+}
+
+const TEXTO_AVISO: Record<NonNullable<Turno['avisoCliente']>, string> = {
+  PENDIENTE: 'enviando',
+  ENVIADO: 'enviado por Telegram',
+  FALLIDO: 'no se pudo enviar por Telegram',
+  SIN_CANAL: 'no enviado, el cliente no tiene Telegram vinculado',
+}
+
+/** Texto del aviso al cliente para la agenda, o null si no hubo aviso. */
+export function avisoAlCliente(turno: Turno): string | null {
+  return turno.avisoCliente ? TEXTO_AVISO[turno.avisoCliente] : null
 }
 
 export type ResultadoTurno = 'REALIZADO' | 'NO_ASISTIO'

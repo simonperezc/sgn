@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { SesionVencidaError } from '../auth/api'
 import { listarServicios, OperacionRechazadaError, type Servicio } from '../negocios/api'
-import { cancelarTurno, estadoDePago, listarTurnos, type Turno } from './api'
+import { avisoAlCliente, cancelarTurno, estadoDePago, listarTurnos, type Turno } from './api'
 import { fechaLarga, hoy, sumarDias } from './fechas'
 import AccionesCierre from './AccionesCierre'
 import NombreCliente from './NombreCliente'
@@ -160,8 +160,14 @@ export default function Agenda({
                 />{' '}
                 · {turno.servicio.nombre}
                 {turno.canal === 'WEB' && <span className="etiqueta"> · Reserva web</span>}
+                {turno.canal === 'TELEGRAM' && (
+                  <span className="etiqueta"> · Reserva por Telegram</span>
+                )}
                 {cancelado && <span className="etiqueta"> Cancelado</span>}
                 <span className="detalle-turno">Pago: {estadoDePago(turno)}</span>
+                {avisoAlCliente(turno) && (
+                  <span className="detalle-turno">Aviso al cliente: {avisoAlCliente(turno)}</span>
+                )}
                 {turno.nombreInformado && turno.nombreInformado !== turno.cliente.nombre && (
                   <span className="detalle-turno">Reservó como: {turno.nombreInformado}</span>
                 )}
