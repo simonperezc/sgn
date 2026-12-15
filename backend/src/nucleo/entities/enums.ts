@@ -40,6 +40,8 @@ export enum EstadoPago {
   PENDIENTE = 'PENDIENTE',
   APROBADO = 'APROBADO',
   RECHAZADO = 'RECHAZADO',
+  /** RF-100: el negocio devolvió el pago de un turno cancelado. */
+  DEVUELTO = 'DEVUELTO',
 }
 
 /** Tipo de movimiento financiero del negocio (RF-45, RF-46). */
@@ -52,6 +54,8 @@ export enum TipoMovimiento {
 export enum OrigenMovimiento {
   MANUAL = 'MANUAL',
   PAGO_TURNO = 'PAGO_TURNO',
+  /** RF-100: gasto por la devolución del pago de un turno cancelado. */
+  DEVOLUCION = 'DEVOLUCION',
 }
 
 /** Período de una meta financiera y de las consultas de finanzas (RF-47). */

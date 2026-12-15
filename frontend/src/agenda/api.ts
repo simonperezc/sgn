@@ -20,7 +20,10 @@ export interface Turno {
   /** Nombre que escribió el cliente al reservar por la web. */
   nombreInformado: string | null
   /** RF-40: sin pago (turnos manuales), efectivo o en línea, y su estado. */
-  pago: { metodo: 'EFECTIVO' | 'MERCADO_PAGO'; estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' } | null
+  pago: {
+    metodo: 'EFECTIVO' | 'MERCADO_PAGO'
+    estado: 'PENDIENTE' | 'APROBADO' | 'RECHAZADO' | 'DEVUELTO'
+  } | null
   cliente: ClienteResumen
   servicio: { id: string; nombre: string; duracionMin: number }
   /** Cierre (CU 22): nulo hasta que se cierra. */
@@ -130,6 +133,7 @@ export function estadoDePago(turno: Turno): string {
     return turno.estado === 'CANCELADO' ? 'Pagado: hay que devolver el pago' : 'Pagado'
   }
   if (pago.estado === 'RECHAZADO') return 'Pago rechazado'
+  if (pago.estado === 'DEVUELTO') return 'Pago devuelto'
   return pago.metodo === 'EFECTIVO' ? 'Pendiente (efectivo)' : 'Pago en línea pendiente'
 }
 
@@ -183,6 +187,20 @@ export function registrarCobro(
     'POST',
     monto === undefined ? {} : { monto },
   )
+}
+
+/** RF-100: turno cancelado con el pago aprobado, que el negocio tiene que devolver. */
+export function esPagoADevolver(turno: Turno): boolean {
+  return turno.estado === 'CANCELADO' && turno.pago?.estado === 'APROBADO'
+}
+
+/** RF-100: registra que el negocio devolvió el pago (y su gasto en finanzas). */
+export function registrarDevolucion(
+  idToken: string,
+  negocioId: string,
+  turnoId: string,
+): Promise<Turno> {
+  return enviar(idToken, `${ruta(negocioId)}/${turnoId}/devolucion`, 'POST', {})
 }
 
 export async function listarPendientesCierre(idToken: string, negocioId: string): Promise<Turno[]> {

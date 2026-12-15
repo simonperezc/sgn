@@ -5,8 +5,10 @@ import {
   cerrarTurno,
   editarNotaCierre,
   esCobrable,
+  esPagoADevolver,
   NOMBRE_RESULTADO,
   registrarCobro,
+  registrarDevolucion,
   yaEmpezo,
   type ResultadoTurno,
   type Turno,
@@ -20,7 +22,7 @@ interface Props {
   onSesionVencida: () => void
 }
 
-type Modo = 'cerrar' | 'nota' | 'cobro' | null
+type Modo = 'cerrar' | 'nota' | 'cobro' | 'devolucion' | null
 
 const ERROR_GENERAL = 'No pudimos guardar el cambio. Probá de nuevo en unos minutos.'
 const NO_OCURRIO = 'Solo pueden cerrarse turnos cuya fecha y hora ya pasaron.'
@@ -66,6 +68,19 @@ export default function AccionesCierre({
     // Una reserva en efectivo pendiente se suele cobrar al atenderla.
     setCobrar(turno.pago?.metodo === 'EFECTIVO' && turno.pago.estado === 'PENDIENTE')
     setMonto('')
+  }
+
+  async function devolver() {
+    setError(null)
+    setGuardando(true)
+    try {
+      onActualizado(await registrarDevolucion(idToken, negocioId, turno.id))
+      setModo(null)
+    } catch (causa) {
+      mostrarError(causa)
+    } finally {
+      setGuardando(false)
+    }
   }
 
   function mostrarError(causa: unknown) {
@@ -142,6 +157,22 @@ export default function AccionesCierre({
         </span>
       )}
 
+      {/* RF-100: el negocio devuelve el pago fuera del sistema y lo registra acá. */}
+      {esPagoADevolver(turno) &&
+        (modo === 'devolucion' ? (
+          <span className="acciones">
+            ¿Ya le devolviste el pago al cliente? Se registra un gasto por el mismo monto.
+            <button disabled={guardando} onClick={() => void devolver()}>
+              Sí, registrar
+            </button>
+            <button onClick={() => setModo(null)}>No</button>
+          </span>
+        ) : (
+          <span className="acciones">
+            <button onClick={() => abrir('devolucion')}>Registrar devolución</button>
+          </span>
+        ))}
+
       {modo === null && turno.estado === 'CONFIRMADO' && (
         <span className="acciones">
           {cerrado ? (
@@ -196,7 +227,7 @@ export default function AccionesCierre({
 
       {modo === 'cobro' && <div className="formulario">{campoMonto}</div>}
 
-      {modo !== null && (
+      {modo !== null && modo !== 'devolucion' && (
         <span className="acciones">
           <button className="boton-principal" disabled={guardando} onClick={() => void guardar()}>
             {guardando

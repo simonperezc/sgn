@@ -87,6 +87,16 @@ export class TurnoController {
     return this.cierres.editarNota(negocio, turnoId, datos ?? {});
   }
 
+  /** RF-100: devolución registrada del pago de un turno cancelado. */
+  @Post(':turnoId/devolucion')
+  @HttpCode(200)
+  devolver(
+    @NegocioActual() negocio: Negocio,
+    @Param('turnoId', ParseUUIDPipe) turnoId: string,
+  ) {
+    return this.cierres.devolver(negocio, turnoId);
+  }
+
   /** Cobro en efectivo registrado desde el turno, con su ingreso. */
   @Post(':turnoId/cobro')
   @HttpCode(200)

@@ -11,7 +11,7 @@ export interface Movimiento {
   monto: string
   concepto: string
   fecha: string
-  origen: 'MANUAL' | 'PAGO_TURNO'
+  origen: 'MANUAL' | 'PAGO_TURNO' | 'DEVOLUCION'
   /** Los ingresos de pagos de turnos no se editan ni se eliminan. */
   editable: boolean
 }
