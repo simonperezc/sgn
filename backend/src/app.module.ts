@@ -12,6 +12,7 @@ import { ClientesModule } from './nucleo/clientes/clientes.module';
 import { ReservasModule } from './nucleo/reservas/reservas.module';
 import { FinanzasModule } from './nucleo/finanzas/finanzas.module';
 import { EmpleadosModule } from './nucleo/empleados/empleados.module';
+import { MensajeriaModule } from './nucleo/mensajeria/mensajeria.module';
 import { OdontologiaModule } from './modulos/odontologia/odontologia.module';
 import { claveCifrado } from './config/cifrado';
 import { opcionesSsl } from './config/ssl';
@@ -51,6 +52,7 @@ import { AppService } from './app.service';
     ReservasModule,
     FinanzasModule,
     EmpleadosModule,
+    MensajeriaModule,
     OdontologiaModule,
     SaludModule,
   ],

@@ -1,0 +1,1049 @@
+import {
+  HttpException,
+  Inject,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import type { HorarioDisponible } from '../../negocios/negocio.validacion';
+import { ahoraEnUruguay, diaDeLaSemana } from '../../agenda/disponibilidad';
+import { turnosQueOcupan } from '../../agenda/vigencia';
+import { normalizarTelefono } from '../../clientes/telefono';
+import { Cliente } from '../../entities/cliente.entity';
+import { ConversacionBot } from '../../entities/conversacion-bot.entity';
+import { Canal, EstadoTurno, MetodoPago } from '../../entities/enums';
+import { Negocio } from '../../entities/negocio.entity';
+import { Servicio } from '../../entities/servicio.entity';
+import { Turno } from '../../entities/turno.entity';
+import {
+  MERCADO_PAGO,
+  type MercadoPagoCliente,
+} from '../../pagos/mercado-pago.cliente';
+import { PagosService, type ResultadoPago } from '../../pagos/pagos.service';
+import {
+  HORIZONTE_DIAS,
+  RETENCION_MIN,
+  ReservaPublicaService,
+  sumarDias,
+} from '../../reservas/reserva-publica.service';
+import {
+  CANAL_MENSAJERIA,
+  type Boton,
+  type CanalMensajeria,
+  type MensajeEntrante,
+  type MensajeSaliente,
+} from '../canal-mensajeria';
+import { fechaCorta, fechaLarga, minutosHasta } from './bot-formato';
+
+/** Una conversación sin actividad durante este tiempo vuelve a empezar. */
+export const VENCIMIENTO_MIN = 30;
+/** RF-35: el cliente puede cancelar hasta 23 horas antes del turno. */
+export const HORAS_LIMITE_CANCELACION = 23;
+const FECHAS_POR_PAGINA = 6;
+const HORARIOS_POR_FILA = 4;
+const MAX_NOMBRE = 100;
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+type Paso =
+  | 'INICIO'
+  | 'SERVICIO'
+  | 'FECHA'
+  | 'HORARIO'
+  | 'CONSENTIMIENTO'
+  | 'NOMBRE'
+  | 'CONTACTO'
+  | 'PAGO'
+  | 'CONFIRMACION'
+  | 'CANCELAR_CONTACTO'
+  | 'CANCELAR_ELEGIR'
+  | 'CANCELAR_CONFIRMAR';
+
+type Respuesta = MensajeSaliente[];
+
+const TEXTO = {
+  sinNegocio:
+    'Hola. Para reservar un turno, abrí el enlace de Telegram que te compartió el negocio.',
+  negocioInexistente:
+    'No encontramos ese negocio. Pedile al negocio que te comparta su enlace de nuevo.',
+  noEntendi:
+    'No entendí tu mensaje. Usá los botones o escribí /reservar para pedir un turno o /cancelar para cancelar uno.',
+  noVigente: 'Esa opción ya no está disponible.',
+  vencida: 'La conversación anterior venció. Empecemos de nuevo.',
+  error:
+    'Tuvimos un problema y no pudimos completar tu pedido. Probá de nuevo en unos minutos.',
+  compartirTelefono: 'Compartir mi teléfono',
+  contactoAjeno:
+    'Ese contacto no es el tuyo. Para seguir, tocá «Compartir mi teléfono» y enviá tu propio número.',
+  necesitoTelefono:
+    'Para seguir necesitamos tu teléfono. Tocá el botón «Compartir mi teléfono» que aparece debajo.',
+  telefonoInvalido:
+    'Solo podemos reservar con un teléfono de Uruguay. Si tenés otro número, comunicate con el negocio.',
+};
+
+/**
+ * Bot de reservas (CU 9): conversación por pasos, independiente del canal
+ * (RNF-27). Reserva con las mismas reglas y la misma transacción que el
+ * formulario web, y cancela respetando el límite de 23 horas (RF-35).
+ */
+@Injectable()
+export class BotService implements OnModuleInit {
+  private readonly logger = new Logger(BotService.name);
+
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    @Inject(CANAL_MENSAJERIA) private readonly canal: CanalMensajeria,
+    private readonly reservas: ReservaPublicaService,
+    private readonly pagos: PagosService,
+    @Inject(MERCADO_PAGO) private readonly mp: MercadoPagoCliente,
+  ) {}
+
+  onModuleInit(): void {
+    // CP-S5-39 y 40: el bot avisa el resultado del pago en línea.
+    this.pagos.alResolverPago((resultado) => this.avisarPago(resultado));
+  }
+
+  /** Procesa un mensaje del cliente y le responde por el mismo canal. */
+  async procesar(mensaje: MensajeEntrante): Promise<void> {
+    if (mensaje.boton) {
+      await this.canal.confirmarBoton(mensaje.boton.id).catch(() => undefined);
+    }
+    const conversacion = await this.tomar(mensaje);
+    if (!conversacion) {
+      return; // Notificación repetida: ya se procesó (CP-S5-46).
+    }
+    let respuestas: Respuesta;
+    try {
+      respuestas = await this.responder(conversacion, mensaje);
+    } catch (error) {
+      this.logger.error(`Error en la conversación del bot: ${String(error)}`);
+      this.reiniciar(conversacion);
+      respuestas = [{ texto: TEXTO.error }];
+    }
+    await this.dataSource.getRepository(ConversacionBot).save(conversacion);
+    for (const respuesta of respuestas) {
+      await this.enviar(mensaje.chatId, respuesta);
+    }
+  }
+
+  /** Envía un mensaje; si el canal falla, lo registra sin detalles técnicos (CP-S5-47). */
+  async enviar(chatId: string, mensaje: MensajeSaliente): Promise<boolean> {
+    try {
+      await this.canal.enviar(chatId, mensaje);
+      return true;
+    } catch (error) {
+      this.logger.error(
+        `No se pudo enviar un mensaje por ${this.canal.nombre}: ${(error as Error).message}`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Toma la conversación del chat y marca la notificación como procesada,
+   * con la fila bloqueada: si la misma notificación llega dos veces, aunque
+   * sea al mismo tiempo, la segunda se descarta (CP-S5-46).
+   */
+  private async tomar(
+    mensaje: MensajeEntrante,
+  ): Promise<ConversacionBot | null> {
+    return this.dataSource.transaction(async (em) => {
+      await em
+        .createQueryBuilder()
+        .insert()
+        .into(ConversacionBot)
+        .values({ canal: this.canal.nombre, chatId: mensaje.chatId })
+        .orIgnore()
+        .execute();
+      const conversacion = await em.findOneOrFail(ConversacionBot, {
+        where: { canal: this.canal.nombre, chatId: mensaje.chatId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (
+        conversacion.ultimaActualizacion !== null &&
+        BigInt(conversacion.ultimaActualizacion) >=
+          BigInt(mensaje.idActualizacion)
+      ) {
+        return null;
+      }
+      conversacion.ultimaActualizacion = String(mensaje.idActualizacion);
+      await em.update(
+        ConversacionBot,
+        { canal: conversacion.canal, chatId: conversacion.chatId },
+        { ultimaActualizacion: conversacion.ultimaActualizacion },
+      );
+      return conversacion;
+    });
+  }
+
+  private async responder(
+    c: ConversacionBot,
+    m: MensajeEntrante,
+  ): Promise<Respuesta> {
+    const texto = m.texto?.trim() ?? '';
+    const [primera, parametro] = texto.split(/\s+/);
+    const comando = primera?.startsWith('/')
+      ? primera.split('@')[0].toLowerCase()
+      : null;
+    const dato = m.boton?.dato;
+
+    if (comando === '/start') {
+      return this.iniciar(c, parametro);
+    }
+    const negocio = c.negocioId
+      ? await this.dataSource
+          .getRepository(Negocio)
+          .findOneBy({ id: c.negocioId, activo: true })
+      : null;
+    if (!negocio) {
+      this.reiniciar(c, null);
+      return [{ texto: TEXTO.sinNegocio }];
+    }
+    const vencida =
+      c.paso !== 'INICIO' &&
+      Date.now() - c.actualizadaEn.getTime() > VENCIMIENTO_MIN * 60_000;
+    if (vencida) {
+      this.reiniciar(c);
+      return [{ texto: TEXTO.vencida }, this.menu(negocio)];
+    }
+    if (comando === '/reservar' || dato === 'menu:reservar') {
+      return this.empezarReserva(c, negocio);
+    }
+    if (comando === '/cancelar' || dato === 'menu:cancelar') {
+      return this.empezarCancelacion(c, negocio);
+    }
+    if (comando === '/ayuda' || comando === '/menu') {
+      this.reiniciar(c);
+      return [this.menu(negocio)];
+    }
+
+    const paso = c.paso as Paso;
+    const respuesta = await this.segunPaso(c, negocio, paso, m, dato, comando);
+    if (respuesta) {
+      return respuesta;
+    }
+    // CP-S5-36 y CP-S5-30: algo que no corresponde al paso actual.
+    const aviso =
+      dato !== undefined
+        ? TEXTO.noVigente
+        : paso === 'CONTACTO' || paso === 'CANCELAR_CONTACTO'
+          ? TEXTO.necesitoTelefono
+          : TEXTO.noEntendi;
+    return [{ texto: aviso }, ...(await this.preguntar(c, negocio))];
+  }
+
+  /** Atiende la entrada esperada en cada paso; null si no corresponde. */
+  private async segunPaso(
+    c: ConversacionBot,
+    negocio: Negocio,
+    paso: Paso,
+    m: MensajeEntrante,
+    dato: string | undefined,
+    comando: string | null,
+  ): Promise<Respuesta | null> {
+    const [clave, valor] = dato ? partir(dato) : [undefined, undefined];
+    switch (paso) {
+      case 'SERVICIO':
+        return clave === 'srv' ? this.elegirServicio(c, negocio, valor) : null;
+      case 'FECHA':
+        if (clave === 'f') return this.elegirFecha(c, negocio, valor);
+        if (clave === 'fmas' && FECHA.test(valor)) {
+          c.datos = { ...c.datos, desde: valor };
+          return this.listaFechas(c, negocio);
+        }
+        return null;
+      case 'HORARIO':
+        if (clave === 'h') return this.elegirHorario(c, negocio, valor);
+        if (clave === 'volver') {
+          c.paso = 'FECHA';
+          return this.listaFechas(c, negocio);
+        }
+        return null;
+      case 'CONSENTIMIENTO':
+        if (dato === 'cons:si') {
+          c.paso = 'NOMBRE';
+          return [this.pedirNombre()];
+        }
+        if (dato === 'cons:no') {
+          // RF-79: rechazar corta la reserva sin guardar ningún dato (CP-S5-29).
+          this.reiniciar(c);
+          return [
+            {
+              texto:
+                'Entendido. Sin tu consentimiento no podemos tomar la reserva, así que no guardamos ningún dato. Si cambiás de idea, escribí /reservar.',
+            },
+          ];
+        }
+        return null;
+      case 'NOMBRE':
+        return m.texto !== undefined && !comando && !dato
+          ? this.recibirNombre(c, m.texto)
+          : null;
+      case 'CONTACTO':
+        return m.contacto ? this.recibirContacto(c, negocio, m) : null;
+      case 'PAGO':
+        if (dato === 'pago:MP' || dato === 'pago:EF') {
+          c.datos = {
+            ...c.datos,
+            metodoPago:
+              dato === 'pago:MP'
+                ? MetodoPago.MERCADO_PAGO
+                : MetodoPago.EFECTIVO,
+          };
+          c.paso = 'CONFIRMACION';
+          return [await this.resumen(c, negocio)];
+        }
+        return null;
+      case 'CONFIRMACION':
+        if (dato === 'conf:si') return this.confirmarReserva(c, negocio);
+        if (dato === 'conf:no') {
+          this.reiniciar(c);
+          return [
+            {
+              texto:
+                'Listo, no hicimos la reserva y no guardamos tus datos. Escribí /reservar cuando quieras.',
+            },
+          ];
+        }
+        return null;
+      case 'CANCELAR_CONTACTO':
+        return m.contacto ? this.identificarParaCancelar(c, negocio, m) : null;
+      case 'CANCELAR_ELEGIR':
+        if (clave === 'ct') return this.elegirTurnoACancelar(c, negocio, valor);
+        if (dato === 'cc:no') return this.noCancelar(c);
+        return null;
+      case 'CANCELAR_CONFIRMAR':
+        if (dato === 'cc:si') return this.cancelarTurno(c, negocio);
+        if (dato === 'cc:no') return this.noCancelar(c);
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  /** Vuelve a mostrar lo que se espera en el paso actual. */
+  private async preguntar(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Respuesta> {
+    switch (c.paso as Paso) {
+      case 'SERVICIO':
+        return this.empezarReserva(c, negocio);
+      case 'FECHA':
+        return this.listaFechas(c, negocio);
+      case 'HORARIO':
+        return this.listaHorarios(c, negocio);
+      case 'CONSENTIMIENTO':
+        return [await this.clausula(negocio)];
+      case 'NOMBRE':
+        return [this.pedirNombre()];
+      case 'CONTACTO':
+      case 'CANCELAR_CONTACTO':
+        return [this.pedirContacto()];
+      case 'PAGO':
+        return [await this.formasDePago(c, negocio)];
+      case 'CONFIRMACION':
+        return [await this.resumen(c, negocio)];
+      case 'CANCELAR_ELEGIR':
+      case 'CANCELAR_CONFIRMAR':
+        return this.empezarCancelacion(c, negocio);
+      default:
+        return [this.menu(negocio)];
+    }
+  }
+
+  // --- Inicio ---------------------------------------------------------
+
+  /** /start <negocioId>: el enlace del negocio abre la conversación (CU 9, paso 1). */
+  private async iniciar(
+    c: ConversacionBot,
+    negocioId: string | undefined,
+  ): Promise<Respuesta> {
+    if (!negocioId) {
+      if (!c.negocioId) {
+        return [{ texto: TEXTO.sinNegocio }];
+      }
+      negocioId = c.negocioId;
+    }
+    const negocio = /^[0-9a-f-]{36}$/i.test(negocioId)
+      ? await this.dataSource
+          .getRepository(Negocio)
+          .findOneBy({ id: negocioId, activo: true })
+      : null;
+    if (!negocio) {
+      this.reiniciar(c, null);
+      return [{ texto: TEXTO.negocioInexistente }];
+    }
+    this.reiniciar(c, negocio.id);
+    return [this.menu(negocio, true)];
+  }
+
+  private menu(negocio: Negocio, saludo = false): MensajeSaliente {
+    return {
+      texto: saludo
+        ? `Hola, soy el asistente de turnos de ${negocio.nombre}. ¿Qué querés hacer?`
+        : `¿Qué querés hacer en ${negocio.nombre}?`,
+      botones: [
+        [{ texto: 'Reservar un turno', dato: 'menu:reservar' }],
+        [{ texto: 'Cancelar un turno', dato: 'menu:cancelar' }],
+      ],
+    };
+  }
+
+  private reiniciar(c: ConversacionBot, negocioId?: string | null): void {
+    if (negocioId !== undefined) {
+      c.negocioId = negocioId;
+    }
+    c.paso = 'INICIO';
+    c.datos = {};
+  }
+
+  // --- Reserva (CU 9, pasos 2 a 9) -------------------------------------
+
+  /** CP-S5-22: lista los servicios activos del negocio. */
+  private async empezarReserva(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Respuesta> {
+    const servicios = await this.dataSource.getRepository(Servicio).find({
+      where: { negocioId: negocio.id, activo: true },
+      order: { nombre: 'ASC' },
+    });
+    if (servicios.length === 0) {
+      this.reiniciar(c);
+      return [
+        {
+          texto: `${negocio.nombre} todavía no tiene servicios para reservar. Comunicate con el negocio.`,
+        },
+      ];
+    }
+    c.paso = 'SERVICIO';
+    c.datos = {};
+    return [
+      {
+        texto: '¿Qué servicio querés reservar?',
+        botones: servicios.map((servicio) => [
+          {
+            texto: `${servicio.nombre} (${servicio.duracionMin} min)`,
+            dato: `srv:${servicio.id}`,
+          },
+        ]),
+      },
+    ];
+  }
+
+  private async elegirServicio(
+    c: ConversacionBot,
+    negocio: Negocio,
+    servicioId: string,
+  ): Promise<Respuesta> {
+    const servicio = await this.servicio(negocio, servicioId);
+    if (!servicio) {
+      return [
+        { texto: TEXTO.noVigente },
+        ...(await this.empezarReserva(c, negocio)),
+      ];
+    }
+    c.datos = { servicioId: servicio.id };
+    c.paso = 'FECHA';
+    return this.listaFechas(c, negocio);
+  }
+
+  /**
+   * Próximos días en que el negocio atiende, de a 6 (mismo horizonte que la
+   * web). Un día lleno se informa al elegirlo (CP-S5-35).
+   */
+  private listaFechas(c: ConversacionBot, negocio: Negocio): Respuesta {
+    const horario = (negocio.horarioDisponible ?? {}) as HorarioDisponible;
+    const hoy = ahoraEnUruguay().fecha;
+    const limite = sumarDias(hoy, HORIZONTE_DIAS);
+    const desde = c.datos.desde && c.datos.desde > hoy ? c.datos.desde : hoy;
+    const fechas: string[] = [];
+    let siguiente: string | null = null;
+    for (let fecha = desde; fecha <= limite; fecha = sumarDias(fecha, 1)) {
+      if ((horario[diaDeLaSemana(fecha)] ?? []).length === 0) continue;
+      if (fechas.length === FECHAS_POR_PAGINA) {
+        siguiente = fecha;
+        break;
+      }
+      fechas.push(fecha);
+    }
+    if (fechas.length === 0) {
+      this.reiniciar(c);
+      return [
+        {
+          texto: `${negocio.nombre} no tiene días de atención disponibles. Comunicate con el negocio.`,
+        },
+      ];
+    }
+    const botones: Boton[][] = pares(
+      fechas.map((fecha) => ({ texto: fechaCorta(fecha), dato: `f:${fecha}` })),
+    );
+    if (siguiente) {
+      botones.push([{ texto: 'Más fechas »', dato: `fmas:${siguiente}` }]);
+    }
+    return [{ texto: '¿Qué día te queda bien?', botones }];
+  }
+
+  private async elegirFecha(
+    c: ConversacionBot,
+    negocio: Negocio,
+    fecha: string,
+  ): Promise<Respuesta> {
+    if (!FECHA.test(fecha)) {
+      return [{ texto: TEXTO.noVigente }, ...this.listaFechas(c, negocio)];
+    }
+    c.datos = { ...c.datos, fecha };
+    c.paso = 'HORARIO';
+    return this.listaHorarios(c, negocio);
+  }
+
+  /** CP-S5-23: solo horarios libres, con las mismas reglas que la web. */
+  private async listaHorarios(
+    c: ConversacionBot,
+    negocio: Negocio,
+    aviso?: string,
+  ): Promise<Respuesta> {
+    const horarios = await this.horariosLibres(negocio, c.datos);
+    if (horarios.length === 0) {
+      c.paso = 'FECHA';
+      return [
+        {
+          texto: `${aviso ? `${aviso} ` : ''}No quedan horarios disponibles el ${fechaLarga(c.datos.fecha)}. Elegí otro día.`,
+        },
+        ...this.listaFechas(c, negocio),
+      ];
+    }
+    const botones: Boton[][] = [];
+    for (let i = 0; i < horarios.length; i += HORARIOS_POR_FILA) {
+      botones.push(
+        horarios
+          .slice(i, i + HORARIOS_POR_FILA)
+          .map((hora) => ({ texto: hora, dato: `h:${hora}` })),
+      );
+    }
+    botones.push([{ texto: '« Otro día', dato: 'volver:fecha' }]);
+    return [
+      {
+        texto: `${aviso ? `${aviso}\n\n` : ''}Horarios disponibles el ${fechaLarga(c.datos.fecha)}:`,
+        botones,
+      },
+    ];
+  }
+
+  private async horariosLibres(
+    negocio: Negocio,
+    datos: Record<string, string>,
+  ): Promise<string[]> {
+    try {
+      const disponibilidad = await this.reservas.disponibilidad(
+        negocio.id,
+        datos.servicioId,
+        datos.fecha,
+      );
+      return disponibilidad.horarios;
+    } catch (error) {
+      // Fecha fuera de rango o servicio dado de baja: no hay horarios.
+      if (error instanceof HttpException) return [];
+      throw error;
+    }
+  }
+
+  private async elegirHorario(
+    c: ConversacionBot,
+    negocio: Negocio,
+    hora: string,
+  ): Promise<Respuesta> {
+    const libres = await this.horariosLibres(negocio, c.datos);
+    if (!libres.includes(hora)) {
+      return this.listaHorarios(
+        c,
+        negocio,
+        'Ese horario ya no está disponible. Elegí otro.',
+      );
+    }
+    const politica = await this.reservas.politica(negocio.id);
+    c.datos = { ...c.datos, horaInicio: hora, politicaId: politica.id };
+    c.paso = 'CONSENTIMIENTO';
+    return [this.mensajeClausula(politica.texto)];
+  }
+
+  /** CP-S5-27: la cláusula, con su finalidad, antes de pedir el teléfono. */
+  private async clausula(negocio: Negocio): Promise<MensajeSaliente> {
+    const politica = await this.reservas.politica(negocio.id);
+    return this.mensajeClausula(politica.texto);
+  }
+
+  private mensajeClausula(texto: string): MensajeSaliente {
+    return {
+      texto: `Antes de pedirte tus datos, leé la cláusula de consentimiento:\n\n${texto}\n\n¿La aceptás?`,
+      botones: [
+        [
+          { texto: 'Acepto', dato: 'cons:si' },
+          { texto: 'No acepto', dato: 'cons:no' },
+        ],
+      ],
+    };
+  }
+
+  private pedirNombre(): MensajeSaliente {
+    return {
+      texto: '¿A nombre de quién hacemos la reserva? Escribí tu nombre.',
+    };
+  }
+
+  /** CP-S5-80: nombre obligatorio, hasta 100 caracteres (igual que la web). */
+  private recibirNombre(c: ConversacionBot, texto: string): Respuesta {
+    const nombre = texto.trim();
+    if (nombre === '' || nombre.length > MAX_NOMBRE) {
+      return [
+        {
+          texto:
+            nombre === ''
+              ? 'Necesitamos tu nombre para la reserva. Escribilo, por favor.'
+              : `El nombre no puede superar los ${MAX_NOMBRE} caracteres. Escribilo de nuevo, por favor.`,
+        },
+      ];
+    }
+    c.datos = { ...c.datos, nombre };
+    c.paso = 'CONTACTO';
+    return [this.pedirContacto()];
+  }
+
+  private pedirContacto(): MensajeSaliente {
+    return {
+      texto:
+        'Para identificarte necesitamos tu teléfono. Tocá «Compartir mi teléfono».',
+      pedirContacto: TEXTO.compartirTelefono,
+    };
+  }
+
+  /** Solo el contacto propio y uruguayo (CP-S5-31, RF-89). */
+  private telefonoDelContacto(
+    m: MensajeEntrante,
+  ): { telefono: string } | { error: string } {
+    if (!m.contacto || m.contacto.usuarioId !== m.remitenteId) {
+      return { error: TEXTO.contactoAjeno };
+    }
+    const telefono = normalizarTelefono(m.contacto.telefono);
+    return telefono ? { telefono } : { error: TEXTO.telefonoInvalido };
+  }
+
+  private async recibirContacto(
+    c: ConversacionBot,
+    negocio: Negocio,
+    m: MensajeEntrante,
+  ): Promise<Respuesta> {
+    const resultado = this.telefonoDelContacto(m);
+    if ('error' in resultado) {
+      return [
+        { texto: resultado.error, pedirContacto: TEXTO.compartirTelefono },
+      ];
+    }
+    c.datos = { ...c.datos, telefono: resultado.telefono };
+    if (await this.pagoEnLineaPosible(negocio, c.datos.servicioId)) {
+      c.paso = 'PAGO';
+      return [await this.formasDePago(c, negocio)];
+    }
+    c.datos = { ...c.datos, metodoPago: MetodoPago.EFECTIVO };
+    c.paso = 'CONFIRMACION';
+    return [await this.resumen(c, negocio)];
+  }
+
+  private async pagoEnLineaPosible(
+    negocio: Negocio,
+    servicioId: string,
+  ): Promise<boolean> {
+    const servicio = await this.servicio(negocio, servicioId);
+    return this.mp.configurado() && Number(servicio?.precio) > 0;
+  }
+
+  /** CP-S5-37: en línea (si el servicio tiene precio) o en efectivo. */
+  private async formasDePago(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<MensajeSaliente> {
+    const servicio = await this.servicio(negocio, c.datos.servicioId);
+    return {
+      texto: `¿Cómo querés pagar? El servicio cuesta $ ${Number(servicio?.precio).toLocaleString('es-UY')}.`,
+      botones: [
+        [{ texto: 'En línea con Mercado Pago', dato: 'pago:MP' }],
+        [{ texto: 'En efectivo en el negocio', dato: 'pago:EF' }],
+      ],
+    };
+  }
+
+  /** Solo lo que eligió el cliente, nunca datos de su ficha (CP-S5-32). */
+  private async resumen(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<MensajeSaliente> {
+    const servicio = await this.servicio(negocio, c.datos.servicioId);
+    const pago =
+      (c.datos.metodoPago as MetodoPago) === MetodoPago.MERCADO_PAGO
+        ? 'en línea con Mercado Pago'
+        : 'en efectivo en el negocio';
+    return {
+      texto: [
+        'Revisá tu reserva:',
+        `• Servicio: ${servicio?.nombre ?? ''}`,
+        `• Día y hora: ${fechaLarga(c.datos.fecha)} a las ${c.datos.horaInicio}`,
+        `• A nombre de: ${c.datos.nombre}`,
+        `• Pago: ${pago}`,
+        '',
+        '¿Confirmás la reserva?',
+      ].join('\n'),
+      botones: [
+        [
+          { texto: 'Confirmar', dato: 'conf:si' },
+          { texto: 'Cancelar', dato: 'conf:no' },
+        ],
+      ],
+    };
+  }
+
+  /**
+   * Reserva con la lógica compartida con la web (CU 9, pasos 8 y 9): mismo
+   * bloqueo de agenda, consentimiento en la misma transacción y mismo tope.
+   */
+  private async confirmarReserva(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Respuesta> {
+    const d = c.datos;
+    try {
+      const reserva = await this.reservas.reservar(
+        negocio.id,
+        {
+          servicioId: d.servicioId,
+          fecha: d.fecha,
+          horaInicio: d.horaInicio,
+          nombre: d.nombre,
+          telefono: d.telefono,
+          politicaId: d.politicaId,
+          metodoPago: d.metodoPago,
+        },
+        { canal: Canal.TELEGRAM, telegramChatId: c.chatId },
+      );
+      this.reiniciar(c);
+      const cuando = `${reserva.servicio} el ${fechaLarga(reserva.fecha)} a las ${reserva.horaInicio} en ${negocio.nombre}`;
+      if (reserva.urlPago) {
+        return [
+          {
+            texto: `Reservamos tu horario por ${RETENCION_MIN} minutos: ${cuando}. Para confirmar el turno, pagá con el botón. Te avisamos por acá cuando se acredite el pago.`,
+            botones: [
+              [{ texto: 'Pagar con Mercado Pago', url: reserva.urlPago }],
+            ],
+          },
+        ];
+      }
+      return [
+        {
+          texto: `¡Listo! Tu turno quedó confirmado: ${cuando}. Pagás en efectivo en el negocio. Si necesitás cancelarlo, escribí /cancelar.`,
+        },
+      ];
+    } catch (error) {
+      if (!(error instanceof HttpException)) throw error;
+      return this.reservaRechazada(c, negocio, error);
+    }
+  }
+
+  private async reservaRechazada(
+    c: ConversacionBot,
+    negocio: Negocio,
+    error: HttpException,
+  ): Promise<Respuesta> {
+    const cuerpo = error.getResponse() as {
+      motivo?: string;
+      message?: string;
+      campos?: { mensaje: string }[];
+    };
+    switch (cuerpo.motivo) {
+      case 'HORARIO_NO_DISPONIBLE':
+        // CU 9 (3a), CP-S5-33 y 34: otro cliente tomó el horario.
+        c.paso = 'HORARIO';
+        return this.listaHorarios(
+          c,
+          negocio,
+          'Ese horario se ocupó recién y no pudimos reservarlo. Elegí otro.',
+        );
+      case 'PAGO_EN_LINEA_NO_DISPONIBLE':
+        c.datos = { ...c.datos, metodoPago: MetodoPago.EFECTIVO };
+        c.paso = 'CONFIRMACION';
+        return [
+          { texto: cuerpo.message ?? TEXTO.error },
+          await this.resumen(c, negocio),
+        ];
+      case 'LIMITE_RESERVAS':
+        this.reiniciar(c);
+        return [{ texto: cuerpo.message ?? TEXTO.error }];
+      default:
+        this.reiniciar(c);
+        return [
+          {
+            texto: `No pudimos hacer la reserva: ${cuerpo.campos?.[0]?.mensaje ?? cuerpo.message ?? 'revisá los datos'}. Escribí /reservar para empezar de nuevo.`,
+          },
+        ];
+    }
+  }
+
+  // --- Cancelación por el cliente (CU 9 1s, RF-32, RF-35) ---------------
+
+  private async empezarCancelacion(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Respuesta> {
+    const cliente = await this.dataSource
+      .getRepository(Cliente)
+      .findOneBy({ negocioId: negocio.id, telegramChatId: c.chatId });
+    if (!cliente) {
+      c.paso = 'CANCELAR_CONTACTO';
+      c.datos = {};
+      return [
+        {
+          texto:
+            'Para buscar tus turnos necesitamos tu teléfono. Tocá «Compartir mi teléfono».',
+          pedirContacto: TEXTO.compartirTelefono,
+        },
+      ];
+    }
+    return this.listarTurnos(c, negocio, cliente);
+  }
+
+  private async identificarParaCancelar(
+    c: ConversacionBot,
+    negocio: Negocio,
+    m: MensajeEntrante,
+  ): Promise<Respuesta> {
+    const resultado = this.telefonoDelContacto(m);
+    if ('error' in resultado) {
+      return [
+        { texto: resultado.error, pedirContacto: TEXTO.compartirTelefono },
+      ];
+    }
+    const cliente = await this.dataSource
+      .getRepository(Cliente)
+      .findOneBy({ negocioId: negocio.id, telefono: resultado.telefono });
+    if (!cliente) {
+      // Mismo mensaje que sin turnos: no revela si el teléfono existe (RNF-33).
+      return this.sinTurnos(c, negocio);
+    }
+    await this.dataSource
+      .getRepository(Cliente)
+      .update(cliente.id, { telegramChatId: c.chatId });
+    return this.listarTurnos(c, negocio, cliente);
+  }
+
+  /** CP-S5-42: solo los turnos futuros de este cliente. */
+  private async listarTurnos(
+    c: ConversacionBot,
+    negocio: Negocio,
+    cliente: Cliente,
+  ): Promise<Respuesta> {
+    const turnos = (
+      await this.dataSource.getRepository(Turno).find({
+        where: turnosQueOcupan({
+          negocioId: negocio.id,
+          clienteId: cliente.id,
+        }),
+        relations: { servicio: true },
+        order: { fecha: 'ASC', horaInicio: 'ASC' },
+      })
+    ).filter((turno) => minutosHasta(turno.fecha, turno.horaInicio) > 0);
+    if (turnos.length === 0) {
+      return this.sinTurnos(c, negocio);
+    }
+    c.paso = 'CANCELAR_ELEGIR';
+    c.datos = { clienteId: cliente.id };
+    return [
+      {
+        texto: '¿Qué turno querés cancelar?',
+        botones: [
+          ...turnos.map((turno) => [
+            {
+              texto: `${fechaCorta(turno.fecha)} ${turno.horaInicio.slice(0, 5)} · ${turno.servicio.nombre}`,
+              dato: `ct:${turno.id}`,
+            },
+          ]),
+          [{ texto: 'No cancelar', dato: 'cc:no' }],
+        ],
+      },
+    ];
+  }
+
+  /** CP-S5-43. */
+  private sinTurnos(c: ConversacionBot, negocio: Negocio): Respuesta {
+    this.reiniciar(c);
+    return [
+      {
+        texto: `No tenés turnos próximos para cancelar en ${negocio.nombre}.`,
+      },
+    ];
+  }
+
+  private async turnoDelCliente(
+    negocio: Negocio,
+    clienteId: string,
+    turnoId: string,
+  ): Promise<Turno | null> {
+    if (!/^[0-9a-f-]{36}$/i.test(turnoId ?? '')) return null;
+    const turno = await this.dataSource.getRepository(Turno).findOne({
+      where: turnosQueOcupan({ id: turnoId, negocioId: negocio.id, clienteId }),
+      relations: { servicio: true },
+    });
+    return turno && minutosHasta(turno.fecha, turno.horaInicio) > 0
+      ? turno
+      : null;
+  }
+
+  private async elegirTurnoACancelar(
+    c: ConversacionBot,
+    negocio: Negocio,
+    turnoId: string,
+  ): Promise<Respuesta> {
+    const turno = await this.turnoDelCliente(
+      negocio,
+      c.datos.clienteId,
+      turnoId,
+    );
+    if (!turno) {
+      return [
+        { texto: TEXTO.noVigente },
+        ...(await this.empezarCancelacion(c, negocio)),
+      ];
+    }
+    if (!this.cancelableAhora(turno)) {
+      return this.fueraDeLimite(c, negocio);
+    }
+    c.datos = { ...c.datos, turnoId: turno.id };
+    c.paso = 'CANCELAR_CONFIRMAR';
+    return [
+      {
+        texto: `¿Cancelás tu turno de ${turno.servicio.nombre} el ${fechaLarga(turno.fecha)} a las ${turno.horaInicio.slice(0, 5)}?`,
+        botones: [
+          [
+            { texto: 'Sí, cancelar', dato: 'cc:si' },
+            { texto: 'No', dato: 'cc:no' },
+          ],
+        ],
+      },
+    ];
+  }
+
+  private cancelableAhora(turno: Turno): boolean {
+    return (
+      minutosHasta(turno.fecha, turno.horaInicio) >=
+      HORAS_LIMITE_CANCELACION * 60
+    );
+  }
+
+  /** CP-S5-44: con menos de 23 horas, el turno sigue confirmado. */
+  private fueraDeLimite(c: ConversacionBot, negocio: Negocio): Respuesta {
+    this.reiniciar(c);
+    const contacto = negocio.contacto ? `: ${negocio.contacto}` : '';
+    return [
+      {
+        texto: `Ese turno ya no se puede cancelar por acá: los turnos se cancelan hasta ${HORAS_LIMITE_CANCELACION} horas antes. Comunicate con el negocio${contacto}.`,
+      },
+    ];
+  }
+
+  /** CP-S5-41: cancela, libera el horario y el turno figura como cancelado. */
+  private async cancelarTurno(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Respuesta> {
+    const resultado = await this.dataSource.transaction(async (em) => {
+      const turno = await em.findOne(Turno, {
+        where: turnosQueOcupan({
+          id: c.datos.turnoId,
+          negocioId: negocio.id,
+          clienteId: c.datos.clienteId,
+        }),
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!turno || minutosHasta(turno.fecha, turno.horaInicio) <= 0) {
+        return 'NO_VIGENTE' as const;
+      }
+      if (!this.cancelableAhora(turno)) {
+        return 'FUERA_DE_LIMITE' as const;
+      }
+      await em.update(Turno, turno.id, {
+        estado: EstadoTurno.CANCELADO,
+        retenidoHasta: null,
+      });
+      turno.servicio = await em.findOneByOrFail(Servicio, {
+        id: turno.servicioId,
+      });
+      return turno;
+    });
+    if (resultado === 'NO_VIGENTE') {
+      this.reiniciar(c);
+      return [{ texto: TEXTO.noVigente }];
+    }
+    if (resultado === 'FUERA_DE_LIMITE') {
+      return this.fueraDeLimite(c, negocio);
+    }
+    this.reiniciar(c);
+    return [
+      {
+        texto: `Listo, cancelamos tu turno de ${resultado.servicio.nombre} del ${fechaLarga(resultado.fecha)} a las ${resultado.horaInicio.slice(0, 5)}. El horario quedó libre.`,
+      },
+    ];
+  }
+
+  private noCancelar(c: ConversacionBot): Respuesta {
+    this.reiniciar(c);
+    return [{ texto: 'Perfecto, no cancelamos nada.' }];
+  }
+
+  // --- Avisos del pago en línea (CP-S5-39, 40) --------------------------
+
+  private async avisarPago(resultado: ResultadoPago): Promise<void> {
+    const turno = await this.dataSource.getRepository(Turno).findOne({
+      where: { id: resultado.turnoId },
+      relations: { cliente: true, servicio: true, negocio: true },
+    });
+    const chatId = turno?.cliente.telegramChatId;
+    if (!turno || turno.canal !== Canal.TELEGRAM || !chatId) {
+      return;
+    }
+    const cuando = `${turno.servicio.nombre} el ${fechaLarga(turno.fecha)} a las ${turno.horaInicio.slice(0, 5)} en ${turno.negocio.nombre}`;
+    const texto = {
+      CONFIRMADO: `¡Pago acreditado! Tu turno quedó confirmado: ${cuando}. Si necesitás cancelarlo, escribí /cancelar.`,
+      RECHAZADO: `El pago no se completó, así que el turno de ${cuando} no quedó confirmado y el horario se liberó. Podés reintentar el pago desde el mismo enlace mientras el horario siga libre, o escribir /reservar.`,
+      PAGO_A_DEVOLVER: `El pago se acreditó, pero el horario de ${cuando} ya no estaba disponible, así que el turno no quedó confirmado. El negocio se va a comunicar con vos para devolverte el dinero.`,
+    }[resultado.resultado];
+    await this.enviar(chatId, { texto });
+  }
+
+  private servicio(
+    negocio: Negocio,
+    servicioId: string | undefined,
+  ): Promise<Servicio | null> {
+    if (!/^[0-9a-f-]{36}$/i.test(servicioId ?? '')) {
+      return Promise.resolve(null);
+    }
+    return this.dataSource.getRepository(Servicio).findOneBy({
+      id: servicioId,
+      negocioId: negocio.id,
+      activo: true,
+    });
+  }
+}
+
+/** "srv:abc" → ["srv", "abc"]; respeta los ":" del valor (horas). */
+function partir(dato: string): [string, string] {
+  const i = dato.indexOf(':');
+  return i < 0 ? [dato, ''] : [dato.slice(0, i), dato.slice(i + 1)];
+}
+
+/** Agrupa botones de a dos por fila. */
+function pares(botones: Boton[]): Boton[][] {
+  const filas: Boton[][] = [];
+  for (let i = 0; i < botones.length; i += 2) {
+    filas.push(botones.slice(i, i + 2));
+  }
+  return filas;
+}

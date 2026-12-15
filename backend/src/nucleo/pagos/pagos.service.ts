@@ -50,15 +50,34 @@ export interface EstadoReserva {
   servicio: string;
 }
 
+/** Cómo terminó un pago en línea, para avisarle al cliente (CU 9). */
+export interface ResultadoPago {
+  turnoId: string;
+  /** PAGO_A_DEVOLVER: se aprobó tarde y el horario ya no estaba libre. */
+  resultado: 'CONFIRMADO' | 'RECHAZADO' | 'PAGO_A_DEVOLVER';
+}
+
+export type OyenteDePago = (resultado: ResultadoPago) => Promise<void>;
+
 /** Resultado de los pagos en línea (CU 8, pasos 3 y 4). */
 @Injectable()
 export class PagosService {
   private readonly logger = new Logger(PagosService.name);
+  private readonly oyentes: OyenteDePago[] = [];
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     @Inject(MERCADO_PAGO) private readonly mp: MercadoPagoCliente,
   ) {}
+
+  /**
+   * Registra a quien quiere enterarse del resultado de los pagos, por ejemplo
+   * el bot. Así los pagos no dependen de la mensajería (la dependencia va del
+   * bot a los pagos).
+   */
+  alResolverPago(oyente: OyenteDePago): void {
+    this.oyentes.push(oyente);
+  }
 
   /**
    * Procesa un pago de Mercado Pago. Consulta el pago a la API en lugar de
@@ -75,7 +94,7 @@ export class PagosService {
       return;
     }
 
-    await this.dataSource.transaction(async (em) => {
+    const resultado = await this.dataSource.transaction(async (em) => {
       const pago = await em.findOne(Pago, {
         where: {
           id: pagoMp.referencia as string,
@@ -85,7 +104,7 @@ export class PagosService {
       });
       // Un pago aprobado no vuelve atrás ni se registra dos veces.
       if (!pago || pago.estado === EstadoPago.APROBADO) {
-        return;
+        return null;
       }
       const turno = await em.findOneByOrFail(Turno, { id: pago.turnoId });
       pago.estado = estado;
@@ -97,11 +116,23 @@ export class PagosService {
         // ocupa la agenda; si el cliente reintenta y se aprueba, se confirma.
         if (turno.estado === EstadoTurno.PENDIENTE_PAGO) {
           await em.update(Turno, turno.id, { retenidoHasta: () => 'now()' });
+          return { turnoId: turno.id, resultado: 'RECHAZADO' } as const;
         }
-        return;
+        return null;
       }
-      await this.confirmar(em, turno, pago, pagoMp.monto);
+      const final = await this.confirmar(em, turno, pago, pagoMp.monto);
+      return final ? { turnoId: turno.id, resultado: final } : null;
     });
+    // Después de guardar: un aviso que falla no deshace el pago.
+    if (resultado) {
+      for (const oyente of this.oyentes) {
+        await oyente(resultado).catch((error: unknown) =>
+          this.logger.warn(
+            `No se pudo avisar el resultado del pago: ${String(error)}`,
+          ),
+        );
+      }
+    }
   }
 
   /**
@@ -115,9 +146,9 @@ export class PagosService {
     turno: Turno,
     pago: Pago,
     montoPagado: number,
-  ): Promise<void> {
+  ): Promise<'CONFIRMADO' | 'PAGO_A_DEVOLVER' | null> {
     if (turno.estado !== EstadoTurno.PENDIENTE_PAGO) {
-      return;
+      return null;
     }
     await bloquearFechas(em, turno.negocioId, [turno.fecha]);
     const otros = await em.findBy(
@@ -146,7 +177,7 @@ export class PagosService {
         estado: EstadoTurno.CANCELADO,
         retenidoHasta: null,
       });
-      return;
+      return 'PAGO_A_DEVOLVER';
     }
 
     await em.update(Turno, turno.id, {
@@ -172,6 +203,7 @@ export class PagosService {
       // El ingreso de un pago se registra una sola vez (CP-S4-35).
       .orIgnore()
       .execute();
+    return 'CONFIRMADO';
   }
 
   /**
