@@ -163,14 +163,19 @@ describe('Bot de Telegram (CU 9)', () => {
     cuando: { fecha: string; hora: string },
     estado = EstadoTurno.CONFIRMADO,
   ): Promise<Turno> {
-    const fin = `${String(Number(cuando.hora.slice(0, 2)) + 1).padStart(2, '0')}${cuando.hora.slice(2, 5)}`;
+    // Una hora de duración, sin pasar de las 23:59 (si no, falla según la hora a la que corre).
+    const hora = Number(cuando.hora.slice(0, 2)) + 1;
+    const fin =
+      hora > 23
+        ? '23:59'
+        : `${String(hora).padStart(2, '0')}${cuando.hora.slice(2, 5)}`;
     return ds.getRepository(Turno).save({
       negocioId: negocio.id,
       clienteId: cliente.id,
       servicioId: consulta.id,
       fecha: cuando.fecha,
       horaInicio: cuando.hora,
-      horaFin: fin > cuando.hora ? fin : '23:59',
+      horaFin: fin > cuando.hora.slice(0, 5) ? fin : '23:59',
       estado,
       canal: Canal.MANUAL,
     });
@@ -817,6 +822,20 @@ describe('Bot de Telegram (CU 9)', () => {
       }
       await api().get(`/publico/negocios/${negocio.id}`).expect(200);
       errores.mockRestore();
+    });
+
+    it('después de que una conversación vence, el cliente puede volver a reservar normalmente', async () => {
+      await reservarHasta(ANA, 'HORARIO');
+      await ds.query(
+        `UPDATE "conversacion_bot" SET "actualizada_en" = now() - interval '31 minutes' WHERE "chat_id" = $1`,
+        [ANA],
+      );
+      await tocar(ANA, 'h:10:00');
+
+      await tocar(ANA, 'menu:reservar');
+      expect(ultimo(ANA).texto).toBe('¿Qué servicio querés reservar?');
+      await tocar(ANA, `srv:${consulta.id}`);
+      expect(ultimo(ANA).texto).toBe('¿Qué día te queda bien?');
     });
 
     it('una conversación sin actividad por más de 30 minutos vuelve a empezar', async () => {

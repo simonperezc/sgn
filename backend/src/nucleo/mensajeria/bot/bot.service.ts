@@ -135,6 +135,10 @@ export class BotService implements OnModuleInit {
       this.reiniciar(conversacion);
       respuestas = [{ texto: TEXTO.error }];
     }
+    // Registra esta actividad para el vencimiento de 30 minutos. Hay que
+    // asignarla explícitamente: TypeORM guarda el valor que tiene la entidad
+    // (el leído al empezar) en lugar de la hora actual.
+    conversacion.actualizadaEn = new Date();
     await this.dataSource.getRepository(ConversacionBot).save(conversacion);
     for (const respuesta of respuestas) {
       await this.enviar(mensaje.chatId, respuesta);

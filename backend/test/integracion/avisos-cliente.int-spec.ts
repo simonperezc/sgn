@@ -44,6 +44,18 @@ const HORARIO = Object.fromEntries(
 const IAM_DUENA = 'aaaaaaaa-0000-4000-8000-0000000000b1';
 const ANA = '111';
 
+/**
+ * Un momento a menos de 23 horas en el que entra un turno de 30 minutos
+ * dentro del día (si no, la prueba dependería de la hora a la que corre).
+ */
+function dentroDeUnasHoras(): { fecha: string; hora: string } {
+  for (const horas of [5, 3, 8, 1]) {
+    const momento = ahoraEnUruguay(new Date(Date.now() + horas * 60 * 60_000));
+    if (momento.hora >= '00:10' && momento.hora <= '23:00') return momento;
+  }
+  throw new Error('No se encontró un horario de prueba');
+}
+
 interface TurnoRespuesta {
   id: string;
   avisoCliente: EstadoMensajeTurno | null;
@@ -210,7 +222,7 @@ describe('Avisos al cliente de turnos gestionados por el negocio (RF-98)', () =>
   it('CP-S5-75: si el negocio movió el turno a menos de 23 horas, el cliente puede cancelarlo desde el aviso', async () => {
     const cliente = await ana();
     const turno = await crearTurno(cliente.id);
-    const pronto = ahoraEnUruguay(new Date(Date.now() + 5 * 60 * 60_000));
+    const pronto = dentroDeUnasHoras();
 
     await editar(turno.id, { fecha: pronto.fecha, horaInicio: pronto.hora });
     await tocar(`rc:${turno.id}`);
@@ -226,7 +238,7 @@ describe('Avisos al cliente de turnos gestionados por el negocio (RF-98)', () =>
 
   it('sin cambios del negocio, un turno a menos de 23 horas sigue sin poder cancelarse por el bot', async () => {
     const cliente = await ana();
-    const pronto = ahoraEnUruguay(new Date(Date.now() + 5 * 60 * 60_000));
+    const pronto = dentroDeUnasHoras();
     const turno = await crearTurno(cliente.id, pronto.fecha, pronto.hora);
 
     await tocar(`rc:${turno.id}`);
