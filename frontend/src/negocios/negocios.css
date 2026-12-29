@@ -378,3 +378,10 @@
 .no-vigente {
   opacity: 0.7;
 }
+
+/* Cláusula que se le muestra al paciente en el consultorio. */
+.texto-clausula {
+  max-height: 260px;
+  overflow-y: auto;
+  white-space: pre-line;
+}

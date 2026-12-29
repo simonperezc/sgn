@@ -25,6 +25,10 @@ interface Props {
   /** Si viene, se edita ese turno; si no, es un turno nuevo. */
   turno?: Turno
   fechaInicial: string
+  /** Paciente ya elegido: no se busca por teléfono (CU 14, turno de un tratamiento). */
+  cliente?: { id: string; nombre: string }
+  /** Reemplaza el alta de la agenda, por ejemplo para vincular el turno a un tratamiento. */
+  crear?: (datos: Partial<DatosTurno>) => Promise<Turno>
   onGuardado: (turno: Turno) => void
   onCerrar: () => void
   onSesionVencida: () => void
@@ -46,6 +50,8 @@ export default function TurnoForm({
   profesionalInicial,
   turno,
   fechaInicial,
+  cliente,
+  crear,
   onGuardado,
   onCerrar,
   onSesionVencida,
@@ -103,7 +109,7 @@ export default function TurnoForm({
 
   async function guardar(evento: FormEvent) {
     evento.preventDefault()
-    if (!turno && busqueda.estado === 'pendiente') {
+    if (!turno && !cliente && busqueda.estado === 'pendiente') {
       setErrores({ telefono: 'Ingresá el teléfono del cliente y tocá Buscar' })
       return
     }
@@ -116,7 +122,9 @@ export default function TurnoForm({
     if (eligeProfesional && elegido && elegido !== turno?.profesional.id) {
       datos.profesionalId = elegido
     }
-    if (busqueda.estado === 'encontrado') {
+    if (cliente) {
+      datos.clienteId = cliente.id
+    } else if (busqueda.estado === 'encontrado') {
       datos.clienteId = busqueda.cliente.id
     } else if (busqueda.estado === 'nuevo') {
       datos.clienteNuevo = { nombre: nombreNuevo, telefono }
@@ -126,7 +134,9 @@ export default function TurnoForm({
     setSugerencias([])
     setEnviando(true)
     try {
-      onGuardado(await guardarTurno(idToken, negocioId, datos, turno?.id))
+      onGuardado(
+        await (crear ? crear(datos) : guardarTurno(idToken, negocioId, datos, turno?.id)),
+      )
     } catch (error) {
       mostrarError(error)
     } finally {
@@ -141,6 +151,10 @@ export default function TurnoForm({
       {turno ? (
         <p>
           Cliente: <strong>{turno.cliente.nombre}</strong> ({turno.cliente.telefono})
+        </p>
+      ) : cliente ? (
+        <p>
+          Cliente: <strong>{cliente.nombre}</strong>
         </p>
       ) : (
         <fieldset>

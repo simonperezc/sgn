@@ -11,6 +11,8 @@ import { ConsentimientoInformado } from '../../src/consentimiento/entities/conse
 import { PoliticaPrivacidad } from '../../src/consentimiento/entities/politica-privacidad.entity';
 import { COGNITO_VERIFIER, RELOJ } from '../../src/auth/cognito.constants';
 import { AntecedenteService } from '../../src/modulos/odontologia/antecedentes/antecedente.service';
+import { PacienteService } from '../../src/modulos/odontologia/pacientes/paciente.service';
+import { TratamientoService } from '../../src/modulos/odontologia/tratamientos/tratamiento.service';
 import { OdontologiaController } from '../../src/modulos/odontologia/odontologia.controller';
 import { ClienteController } from '../../src/nucleo/clientes/cliente.controller';
 import { ClienteService } from '../../src/nucleo/cliente.service';
@@ -120,6 +122,8 @@ export async function crearAppDePrueba(
       ClienteService,
       FichaClienteService,
       AntecedenteService,
+      TratamientoService,
+      PacienteService,
       ReservaPublicaService,
       PagosService,
       { provide: MERCADO_PAGO, useValue: mercadoPago },

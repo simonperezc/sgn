@@ -1,13 +1,28 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { NegociosModule } from '../../nucleo/negocios/negocios.module';
+import { TurnosModule } from '../../nucleo/turnos/turnos.module';
+import { ConsentimientoModule } from '../../consentimiento/consentimiento.module';
 import { AntecedenteService } from './antecedentes/antecedente.service';
 import { AntecedenteClinico } from './entities/antecedente-clinico.entity';
+import { SesionTratamiento } from './entities/sesion-tratamiento.entity';
+import { Tratamiento } from './entities/tratamiento.entity';
+import { PacienteService } from './pacientes/paciente.service';
+import { TratamientoService } from './tratamientos/tratamiento.service';
 import { OdontologiaController } from './odontologia.controller';
 
 @Module({
-  imports: [NegociosModule, TypeOrmModule.forFeature([AntecedenteClinico])],
+  imports: [
+    NegociosModule,
+    TurnosModule,
+    ConsentimientoModule,
+    TypeOrmModule.forFeature([
+      AntecedenteClinico,
+      Tratamiento,
+      SesionTratamiento,
+    ]),
+  ],
   controllers: [OdontologiaController],
-  providers: [AntecedenteService],
+  providers: [AntecedenteService, TratamientoService, PacienteService],
 })
 export class OdontologiaModule {}

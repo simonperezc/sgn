@@ -99,6 +99,12 @@ export interface EventoTurno {
   tipo: 'CREADO' | 'MODIFICADO' | 'CANCELADO';
 }
 
+/** Paso extra dentro de la misma transacción del alta: si falla, no se crea el turno. */
+export type AlCrearTurno = (
+  em: EntityManager,
+  turnoId: string,
+) => Promise<void>;
+
 export type OyenteDeTurno = (evento: EventoTurno) => Promise<void>;
 
 const MENSAJE_SIN_LUGAR: Record<MotivoSinLugar, string> = {
@@ -357,12 +363,14 @@ export class TurnoService {
   /**
    * Alta manual (CU 5, RF-24): el turno queda confirmado con el profesional
    * elegido o, sin elegir, con el que tenga menos turnos ese día. Con `soloDe`
-   * (empleado que atiende), siempre queda a su nombre (CP-S6-86).
+   * (empleado que atiende), siempre queda a su nombre (CP-S6-86). Con
+   * `alCrear`, un módulo de rubro completa el alta en la misma transacción.
    */
   async crear(
     negocio: Negocio,
     datos: DatosTurno,
     soloDe?: string,
+    alCrear?: AlCrearTurno,
   ): Promise<TurnoVista> {
     const { cliente, errores } = leerCliente(datos);
     exigirValidos([
@@ -421,6 +429,7 @@ export class TurnoService {
           notaCliente: textoOpcional(datos.notaCliente),
         }),
       );
+      await alCrear?.(em, turno.id);
       return turno.id;
     });
     // RF-98: aviso al cliente del turno que le dio el negocio.

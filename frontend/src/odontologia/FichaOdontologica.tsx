@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router'
 import { SesionVencidaError } from '../auth/api'
 import { OperacionRechazadaError } from '../negocios/api'
 import Antecedentes from './Antecedentes'
+import ConsentimientoSalud from './ConsentimientoSalud'
+import TratamientosDelPaciente from './TratamientosDelPaciente'
 import { obtenerFichaOdontologica, type FichaOdontologica as Ficha } from './api'
 
 interface Props {
@@ -48,6 +50,14 @@ export default function FichaOdontologica({
     }
   }, [idToken, negocioId, clienteId, onSesionVencida, version])
 
+  const comunes = {
+    idToken,
+    negocioId,
+    clienteId,
+    onCambio: () => setVersion((v) => v + 1),
+    onSesionVencida,
+  }
+
   return (
     <section>
       <h2>{ficha ? `Ficha odontológica de ${ficha.nombre}` : 'Ficha odontológica'}</h2>
@@ -60,14 +70,19 @@ export default function FichaOdontologica({
       {error && <p role="alert">{error}</p>}
       {!ficha && !error && <p>Cargando la ficha…</p>}
       {ficha && (
-        <Antecedentes
-          idToken={idToken}
-          negocioId={negocioId}
-          clienteId={ficha.id}
-          antecedentes={ficha.antecedentes}
-          onCambio={() => setVersion((v) => v + 1)}
-          onSesionVencida={onSesionVencida}
-        />
+        <>
+          <ConsentimientoSalud {...comunes} fecha={ficha.consentimientoSalud} />
+          <Antecedentes
+            {...comunes}
+            antecedentes={ficha.antecedentes}
+            puedeAgregar={ficha.consentimientoSalud !== null}
+          />
+          <TratamientosDelPaciente
+            {...comunes}
+            tratamientos={ficha.tratamientos}
+            puedeAgregar={ficha.consentimientoSalud !== null}
+          />
+        </>
       )}
     </section>
   )
