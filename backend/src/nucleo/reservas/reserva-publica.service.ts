@@ -21,9 +21,15 @@ import {
   aHora,
   aMinutos,
   bloquearFechas,
-  diaDeLaSemana,
 } from '../agenda/disponibilidad';
-import { horariosLibres } from '../agenda/horarios-libres';
+import {
+  agendasDelDia,
+  asignarProfesional,
+  atiendeEseDia,
+  horariosConLugar,
+  profesionalesDelServicio,
+  serviciosOfrecidos,
+} from '../agenda/agenda-profesionales';
 import { turnosQueOcupan } from '../agenda/vigencia';
 import {
   MENSAJE_TELEFONO_INVALIDO,
@@ -40,13 +46,9 @@ import {
   MERCADO_PAGO,
   type MercadoPagoCliente,
 } from '../pagos/mercado-pago.cliente';
-import type {
-  ErrorCampo,
-  HorarioDisponible,
-} from '../negocios/negocio.validacion';
+import { Profesional } from '../entities/profesional.entity';
+import type { ErrorCampo } from '../negocios/negocio.validacion';
 import {
-  motivoNoDisponible,
-  Ocupado,
   rangoDelTurno,
   validarFecha,
   validarHora,
@@ -175,7 +177,7 @@ export interface NegocioPublico {
 
 export interface DisponibilidadPublica {
   fecha: string;
-  /** Falso si el negocio no atiende ese día de la semana (CP-S4-08). */
+  /** Falso si nadie atiende ese servicio ese día (CP-S4-08). */
   atiende: boolean;
   horarios: string[];
 }
@@ -293,7 +295,13 @@ export class ReservaPublicaService {
       await em.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `telefono:${negocio.id}:${telefono}`,
       ]);
-      await this.exigirHorarioLibre(em, negocio, fecha, horaInicio, servicio);
+      const profesional = await this.exigirHorarioLibre(
+        em,
+        negocio,
+        fecha,
+        horaInicio,
+        servicio,
+      );
 
       // RF-89, RF-90: busca al cliente por teléfono o lo crea. Una ficha
       // existente no se modifica, aunque el nombre sea otro (RNF-33).
@@ -328,6 +336,7 @@ export class ReservaPublicaService {
           negocioId: negocio.id,
           clienteId: cliente.id,
           servicioId: servicio.id,
+          profesionalId: profesional.id,
           fecha,
           horaInicio,
           horaFin: aHora(rangoDelTurno(horaInicio, servicio.duracionMin).fin),
@@ -401,40 +410,40 @@ export class ReservaPublicaService {
     return preferencia.urlPago;
   }
 
-  /** CU 7 (4a): si el horario ya no está libre, se informa con la lista actualizada. */
+  /**
+   * Asigna el turno a un profesional libre (RF-104). CU 7 (4a): si el horario
+   * ya no está disponible, se informa con la lista actualizada.
+   */
   private async exigirHorarioLibre(
     em: EntityManager,
     negocio: Negocio,
     fecha: string,
     horaInicio: string,
     servicio: Servicio,
-  ): Promise<void> {
-    const horario = (negocio.horarioDisponible ?? {}) as HorarioDisponible;
-    const ocupados: Ocupado[] = (
-      await em.findBy(Turno, turnosQueOcupan({ negocioId: negocio.id, fecha }))
-    ).map((turno) => ({
-      id: turno.id,
-      inicio: aMinutos(turno.horaInicio),
-      fin: aMinutos(turno.horaFin),
-    }));
-    const motivo = motivoNoDisponible(
-      horario,
+  ): Promise<Profesional> {
+    const agendas = await agendasDelDia(
+      em,
+      negocio,
+      servicio,
+      await profesionalesDelServicio(em, negocio, servicio.id),
+      fecha,
+    );
+    const resultado = asignarProfesional(
+      agendas,
       fecha,
       rangoDelTurno(horaInicio, servicio.duracionMin),
-      ocupados,
     );
-    if (!motivo) {
-      return;
+    if ('profesional' in resultado) {
+      return resultado.profesional;
     }
     const ahora = ahoraEnUruguay();
     throw new ConflictException({
       message: 'Ese horario ya no está disponible. Elegí otro.',
       motivo: 'HORARIO_NO_DISPONIBLE',
-      horarios: horariosLibres(
-        horario,
+      horarios: horariosConLugar(
+        agendas,
         fecha,
         servicio.duracionMin,
-        ocupados,
         fecha === ahora.fecha ? aMinutos(ahora.hora) + 1 : 0,
       ),
     });
@@ -475,10 +484,7 @@ export class ReservaPublicaService {
   async negocio(negocioId: string): Promise<NegocioPublico> {
     const negocio = await this.negocioActivo(negocioId);
     const [servicios, tieneFoto] = await Promise.all([
-      this.dataSource.getRepository(Servicio).find({
-        where: { negocioId: negocio.id, activo: true },
-        order: { nombre: 'ASC' },
-      }),
+      serviciosOfrecidos(this.dataSource.manager, negocio.id),
       this.dataSource
         .getRepository(NegocioFoto)
         .existsBy({ negocioId: negocio.id }),
@@ -539,26 +545,21 @@ export class ReservaPublicaService {
       throw new NotFoundException('El servicio elegido no existe');
     }
 
-    const horario = (negocio.horarioDisponible ?? {}) as HorarioDisponible;
-    const atiende = (horario[diaDeLaSemana(dia)] ?? []).length > 0;
-    if (!atiende) {
-      return { fecha: dia, atiende, horarios: [] };
-    }
-    const ocupados = await this.dataSource
-      .getRepository(Turno)
-      .findBy(turnosQueOcupan({ negocioId: negocio.id, fecha: dia }));
+    const em = this.dataSource.manager;
+    const agendas = await agendasDelDia(
+      em,
+      negocio,
+      servicio,
+      await profesionalesDelServicio(em, negocio, servicio.id),
+      dia,
+    );
     return {
       fecha: dia,
-      atiende,
-      horarios: horariosLibres(
-        horario,
+      atiende: agendas.some(({ horario }) => atiendeEseDia(horario)),
+      horarios: horariosConLugar(
+        agendas,
         dia,
         servicio.duracionMin,
-        ocupados.map((turno) => ({
-          id: turno.id,
-          inicio: aMinutos(turno.horaInicio),
-          fin: aMinutos(turno.horaFin),
-        })),
         dia === ahora.fecha ? aMinutos(ahora.hora) + 1 : 0,
       ),
     };

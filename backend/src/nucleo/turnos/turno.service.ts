@@ -28,23 +28,21 @@ import {
   aMinutos,
   bloquearFechas,
 } from '../agenda/disponibilidad';
+import {
+  agendasDelDia,
+  asignarProfesional,
+  type MotivoSinLugar,
+  profesionalesDelServicio,
+  sugerirEntreAgendas,
+} from '../agenda/agenda-profesionales';
 import { turnosQueOcupan } from '../agenda/vigencia';
+import { Profesional } from '../entities/profesional.entity';
 import {
   MENSAJE_TELEFONO_INVALIDO,
   normalizarTelefono,
 } from '../clientes/telefono';
-import type {
-  ErrorCampo,
-  HorarioDisponible,
-} from '../negocios/negocio.validacion';
-import {
-  motivoNoDisponible,
-  Ocupado,
-  rangoDelTurno,
-  sugerirHorarios,
-  validarFecha,
-  validarHora,
-} from './turno.validacion';
+import type { ErrorCampo } from '../negocios/negocio.validacion';
+import { rangoDelTurno, validarFecha, validarHora } from './turno.validacion';
 
 export type DatosTurno = Record<string, unknown>;
 
@@ -60,6 +58,8 @@ export interface TurnoVista {
   nombreInformado: string | null;
   cliente: { id: string; nombre: string; telefono: string };
   servicio: { id: string; nombre: string; duracionMin: number };
+  /** Quién lo atiende (RF-102). */
+  profesional: { id: string; nombre: string };
   /**
    * Estado de pago (RF-40): sin pago (turnos manuales), efectivo pendiente,
    * en línea pendiente o aprobado. Un turno cancelado con pago aprobado es un
@@ -84,6 +84,12 @@ export interface EventoTurno {
 }
 
 export type OyenteDeTurno = (evento: EventoTurno) => Promise<void>;
+
+const MENSAJE_SIN_LUGAR: Record<MotivoSinLugar, string> = {
+  OCUPADO: 'Ese horario ya está ocupado.',
+  FUERA_DE_HORARIO: 'Ese horario está fuera del horario de atención.',
+  SIN_PROFESIONAL: 'Ningún profesional realiza ese servicio.',
+};
 
 const TIPOS_AVISO = [
   TipoMensajeTurno.CONFIRMACION,
@@ -117,6 +123,10 @@ export function aVista(
       id: turno.servicio.id,
       nombre: turno.servicio.nombre,
       duracionMin: turno.servicio.duracionMin,
+    },
+    profesional: {
+      id: turno.profesional.id,
+      nombre: turno.profesional.nombreVisible,
     },
     pago: pago ? { metodo: pago.metodo, estado: pago.estado } : null,
     resultado: turno.resultado,
@@ -261,7 +271,7 @@ export class TurnoService {
         ...turnosQueOcupan(delDia),
         { ...delDia, estado: EstadoTurno.CANCELADO },
       ],
-      relations: { cliente: true, servicio: true },
+      relations: { cliente: true, servicio: true, profesional: true },
       order: { horaInicio: 'ASC' },
     });
     const pagos = turnos.length
@@ -296,18 +306,20 @@ export class TurnoService {
         negocio.id,
         datos.servicioId as string,
       );
+      let profesional: Profesional | undefined;
       const clienteId = await this.resolverCliente(
         em,
         negocio.id,
         cliente as ClienteElegido,
         async () => {
           await bloquearFechas(em, negocio.id, [fecha]);
-          await this.exigirDisponible(
+          profesional = await this.exigirDisponible(
             em,
             negocio,
+            servicio,
+            await profesionalesDelServicio(em, negocio, servicio.id),
             fecha,
             horaInicio,
-            servicio.duracionMin,
           );
         },
       );
@@ -317,6 +329,7 @@ export class TurnoService {
           negocioId: negocio.id,
           clienteId,
           servicioId: servicio.id,
+          profesionalId: profesional!.id,
           fecha,
           horaInicio,
           horaFin: aHora(rangoDelTurno(horaInicio, servicio.duracionMin).fin),
@@ -372,9 +385,10 @@ export class TurnoService {
           await this.exigirDisponible(
             em,
             negocio,
+            servicio,
+            await this.quienAtiende(em, negocio, turno, servicio),
             fecha,
             horaInicio,
-            servicio.duracionMin,
             turno.id,
           );
         }
@@ -417,7 +431,7 @@ export class TurnoService {
   async vista(id: string): Promise<TurnoVista> {
     const turno = await this.dataSource.getRepository(Turno).findOneOrFail({
       where: { id },
-      relations: { cliente: true, servicio: true },
+      relations: { cliente: true, servicio: true, profesional: true },
     });
     const pago = await this.dataSource
       .getRepository(Pago)
@@ -524,49 +538,73 @@ export class TurnoService {
     }
   }
 
-  /** CU 5 (5a) y CU 6 (4a): informa el conflicto y sugiere horarios. */
+  /**
+   * Al editar, el turno sigue con su profesional: debe seguir atendiendo y, si
+   * cambia el servicio, realizar el nuevo (CU 6, 4b).
+   */
+  private async quienAtiende(
+    em: EntityManager,
+    negocio: Negocio,
+    turno: Turno,
+    servicio: Servicio,
+  ): Promise<Profesional[]> {
+    const profesional = await em.findOneByOrFail(Profesional, {
+      id: turno.profesionalId,
+    });
+    if (!profesional.atiende) {
+      throw new ConflictException(
+        `${profesional.nombreVisible} ya no atiende turnos`,
+      );
+    }
+    if (servicio.id !== turno.servicioId) {
+      const posibles = await profesionalesDelServicio(em, negocio, servicio.id);
+      if (!posibles.some(({ id }) => id === profesional.id)) {
+        throw new ConflictException(
+          `${profesional.nombreVisible} no realiza ese servicio`,
+        );
+      }
+    }
+    return [profesional];
+  }
+
+  /**
+   * CU 5 (5a) y CU 6 (4a): devuelve quién atiende el turno entre los
+   * profesionales dados o informa el conflicto y sugiere horarios.
+   */
   private async exigirDisponible(
     em: EntityManager,
     negocio: Negocio,
+    servicio: Servicio,
+    profesionales: Profesional[],
     fecha: string,
     horaInicio: string,
-    duracionMin: number,
     excluirId?: string,
-  ): Promise<void> {
-    const horario = (negocio.horarioDisponible ?? {}) as HorarioDisponible;
-    const delDia = await em.findBy(
-      Turno,
-      turnosQueOcupan({ negocioId: negocio.id, fecha }),
-    );
-    const ocupados: Ocupado[] = delDia.map((turno) => ({
-      id: turno.id,
-      inicio: aMinutos(turno.horaInicio),
-      fin: aMinutos(turno.horaFin),
-    }));
-
-    const motivo = motivoNoDisponible(
-      horario,
+  ): Promise<Profesional> {
+    const agendas = await agendasDelDia(
+      em,
+      negocio,
+      servicio,
+      profesionales,
       fecha,
-      rangoDelTurno(horaInicio, duracionMin),
-      ocupados,
+    );
+    const resultado = asignarProfesional(
+      agendas,
+      fecha,
+      rangoDelTurno(horaInicio, servicio.duracionMin),
       excluirId,
     );
-    if (!motivo) {
-      return;
+    if ('profesional' in resultado) {
+      return resultado.profesional;
     }
 
     const ahora = ahoraEnUruguay();
     throw new ConflictException({
-      message:
-        motivo === 'OCUPADO'
-          ? 'Ese horario ya está ocupado.'
-          : 'Ese horario está fuera del horario de atención.',
-      motivo,
-      sugerencias: sugerirHorarios(
-        horario,
+      message: MENSAJE_SIN_LUGAR[resultado.motivo],
+      motivo: resultado.motivo,
+      sugerencias: sugerirEntreAgendas(
+        agendas,
         fecha,
-        duracionMin,
-        ocupados,
+        servicio.duracionMin,
         aMinutos(horaInicio),
         {
           excluirId,

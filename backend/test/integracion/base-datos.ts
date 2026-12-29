@@ -8,6 +8,7 @@ import { Negocio } from '../../src/nucleo/entities/negocio.entity';
 import { Cliente } from '../../src/nucleo/entities/cliente.entity';
 import { Empleado } from '../../src/nucleo/entities/empleado.entity';
 import { Profesional } from '../../src/nucleo/entities/profesional.entity';
+import { DuenoAtiende } from '../utils/dueno-atiende';
 import { ConversacionBot } from '../../src/nucleo/entities/conversacion-bot.entity';
 import { MensajeTurno } from '../../src/nucleo/entities/mensaje-turno.entity';
 import { Notificacion } from '../../src/nucleo/entities/notificacion.entity';
@@ -36,8 +37,12 @@ process.env.CLAVE_CIFRADO ??= randomBytes(32).toString('base64');
 /**
  * Crea una conexión a la base de pruebas, la vacía y aplica las migraciones.
  * Solo acepta bases cuyo nombre termina en "_test", para no borrar nunca la de desarrollo.
+ * Con `duenoAtiende`, los negocios y turnos guardados sin pasar por la API reciben
+ * al dueño como profesional (RF-101); se apaga en las pruebas que verifican eso.
  */
-export async function prepararBaseDePrueba(): Promise<DataSource> {
+export async function prepararBaseDePrueba({
+  duenoAtiende = true,
+} = {}): Promise<DataSource> {
   const database = process.env.DB_TEST_NAME ?? 'sgn_test';
   if (!database.endsWith('_test')) {
     throw new Error(`La base de pruebas debe terminar en "_test": ${database}`);
@@ -67,6 +72,7 @@ export async function prepararBaseDePrueba(): Promise<DataSource> {
       PoliticaPrivacidad,
       ConsentimientoInformado,
     ],
+    subscribers: duenoAtiende ? [DuenoAtiende] : [],
     migrations: [join(__dirname, '../../src/migrations/*.ts')],
   });
   await dataSource.initialize();

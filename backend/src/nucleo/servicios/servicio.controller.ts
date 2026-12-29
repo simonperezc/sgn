@@ -12,7 +12,9 @@ import {
 } from '@nestjs/common';
 import { CognitoAuthGuard } from '../../auth/cognito-auth.guard';
 import { Negocio } from '../entities/negocio.entity';
+import type { AccesoNegocio } from '../negocios/negocio-acceso.guard';
 import {
+  AccesoActual,
   NegocioAccesoGuard,
   NegocioActual,
   PermitirEmpleados,
@@ -34,7 +36,12 @@ export class ServicioController {
 
   @Post()
   @PermitirEmpleados('servicios')
-  crear(@NegocioActual() negocio: Negocio, @Body() datos: DatosServicio = {}) {
+  crear(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+    @Body() datos: DatosServicio = {},
+  ) {
+    this.servicios.exigirHorarioDelDueno(datos ?? {}, acceso);
     return this.servicios.crear(negocio.id, datos ?? {});
   }
 
@@ -42,9 +49,11 @@ export class ServicioController {
   @PermitirEmpleados('servicios')
   actualizar(
     @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
     @Param('servicioId', ParseUUIDPipe) servicioId: string,
     @Body() datos: DatosServicio = {},
   ) {
+    this.servicios.exigirHorarioDelDueno(datos ?? {}, acceso);
     return this.servicios.actualizar(negocio, servicioId, datos ?? {});
   }
 

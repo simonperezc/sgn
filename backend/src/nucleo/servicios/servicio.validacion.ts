@@ -1,4 +1,14 @@
-import type { ErrorCampo } from '../negocios/negocio.validacion';
+import { TipoHorario } from '../entities/enums';
+import {
+  errorEnFranjas,
+  normalizarFranjas,
+  normalizarHorario,
+  validarHorario,
+  type ErrorCampo,
+  type Franja,
+  type HorarioDisponible,
+} from '../negocios/negocio.validacion';
+import { validarFecha } from '../turnos/turno.validacion';
 
 const MAX_NOMBRE = 120;
 const MAX_DURACION = 24 * 60;
@@ -67,4 +77,80 @@ export function validarDuracion(valor: unknown): ErrorCampo | null {
     };
   }
   return null;
+}
+
+const MAX_FECHAS = 100;
+
+/**
+ * Horario propio del servicio (RF-103): el del negocio, días y franjas propios
+ * o solo fechas puntuales, desde `hoy` en adelante (CP-S6-70).
+ */
+export function validarHorarioServicio(
+  tipo: unknown,
+  horario: unknown,
+  hoy: string,
+): ErrorCampo | null {
+  if (!Object.values(TipoHorario).includes(tipo as TipoHorario)) {
+    return { campo: 'tipoHorario', mensaje: 'Elegí el horario del servicio' };
+  }
+  if ((tipo as TipoHorario) === TipoHorario.NEGOCIO) {
+    return null;
+  }
+  if ((tipo as TipoHorario) === TipoHorario.SEMANAL) {
+    return validarHorario(
+      horario,
+      'horario',
+      'Definí al menos un día de atención del servicio',
+    );
+  }
+
+  const error = (mensaje: string): ErrorCampo => ({
+    campo: 'horario',
+    mensaje,
+  });
+  const fechas =
+    typeof horario === 'object' && horario !== null && !Array.isArray(horario)
+      ? Object.entries(horario)
+      : [];
+  if (fechas.length === 0) {
+    return error('Agregá al menos una fecha');
+  }
+  if (fechas.length > MAX_FECHAS) {
+    return error(`Podés cargar hasta ${MAX_FECHAS} fechas`);
+  }
+  for (const [fecha, franjas] of fechas) {
+    if (validarFecha(fecha)) {
+      return error('Revisá las fechas del servicio');
+    }
+    const etiqueta = fecha.split('-').reverse().join('/');
+    if (fecha < hoy) {
+      return error(`La fecha ${etiqueta} ya pasó`);
+    }
+    if (Array.isArray(franjas) && franjas.length === 0) {
+      return error(`Agregá al menos una franja el ${etiqueta}`);
+    }
+    const mensaje = errorEnFranjas(etiqueta, franjas);
+    if (mensaje) {
+      return error(mensaje);
+    }
+  }
+  return null;
+}
+
+/** Horario ya validado, como se guarda. */
+export function horarioServicioAGuardar(
+  tipo: TipoHorario,
+  horario: unknown,
+): Record<string, Franja[]> | null {
+  if (tipo === TipoHorario.NEGOCIO) {
+    return null;
+  }
+  if (tipo === TipoHorario.SEMANAL) {
+    return normalizarHorario(horario as HorarioDisponible);
+  }
+  return Object.fromEntries(
+    Object.entries(horario as Record<string, Franja[]>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([fecha, franjas]) => [fecha, normalizarFranjas(franjas)]),
+  );
 }

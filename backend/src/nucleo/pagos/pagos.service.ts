@@ -17,6 +17,7 @@ import {
 } from '../entities/enums';
 import { MovimientoFinanciero } from '../entities/movimiento-financiero.entity';
 import { Pago } from '../entities/pago.entity';
+import { Profesional } from '../entities/profesional.entity';
 import { Servicio } from '../entities/servicio.entity';
 import { Turno } from '../entities/turno.entity';
 import { MERCADO_PAGO, type MercadoPagoCliente } from './mercado-pago.cliente';
@@ -137,7 +138,7 @@ export class PagosService {
 
   /**
    * Pago aprobado (CU 8, paso 4): confirma el turno y registra el ingreso
-   * (RF-41). Si la aprobación llegó tarde y el horario ya lo tomó otro turno,
+   * (RF-41). Si la aprobación llegó tarde y su profesional ya no está libre,
    * o el negocio lo canceló, el turno queda cancelado con el pago aprobado:
    * el negocio lo ve como pago a devolver.
    */
@@ -156,6 +157,7 @@ export class PagosService {
       turnosQueOcupan({
         negocioId: turno.negocioId,
         fecha: turno.fecha,
+        profesionalId: turno.profesionalId,
         id: Not(turno.id),
       }),
     );
@@ -169,9 +171,18 @@ export class PagosService {
         fin: aMinutos(otro.horaFin),
       }),
     );
-    if (ocupado) {
+    // Vencida la retención, el profesional pudo dejar de atender.
+    const vencida =
+      turno.retenidoHasta !== null && turno.retenidoHasta <= new Date();
+    const sinProfesional =
+      vencida &&
+      !(await em.existsBy(Profesional, {
+        id: turno.profesionalId,
+        atiende: true,
+      }));
+    if (ocupado || sinProfesional) {
       this.logger.warn(
-        `Pago aprobado de un turno cuyo horario ya fue tomado: ${turno.id}`,
+        `Pago aprobado de un turno cuyo horario ya no está disponible: ${turno.id}`,
       );
       await em.update(Turno, turno.id, {
         estado: EstadoTurno.CANCELADO,

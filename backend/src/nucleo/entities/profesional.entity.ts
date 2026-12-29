@@ -9,6 +9,7 @@ import {
   PrimaryGeneratedColumn,
   Unique,
 } from 'typeorm';
+import type { HorarioDisponible } from '../negocios/negocio.validacion';
 import { Negocio } from './negocio.entity';
 import { Servicio } from './servicio.entity';
 import { Usuario } from './usuario.entity';
@@ -57,6 +58,10 @@ export class Profesional {
     inverseJoinColumn: { name: 'servicio_id' },
   })
   servicios: Servicio[];
+
+  /** Horario propio (RF-103); nulo: sigue el del servicio o el del negocio. */
+  @Column({ type: 'jsonb', nullable: true })
+  horario: HorarioDisponible | null;
 
   @CreateDateColumn({ name: 'creado_en', type: 'timestamptz' })
   creadoEn: Date;

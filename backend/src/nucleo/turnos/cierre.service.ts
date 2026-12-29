@@ -177,7 +177,7 @@ export class CierreService {
         resultado: IsNull(),
         fecha: LessThanOrEqual(ahoraEnUruguay().fecha),
       },
-      relations: { cliente: true, servicio: true },
+      relations: { cliente: true, servicio: true, profesional: true },
       order: { fecha: 'ASC', horaInicio: 'ASC' },
     });
     const turnos = candidatos.filter(yaEmpezo);

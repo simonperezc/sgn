@@ -11,6 +11,16 @@ export enum Plantilla {
   NUTRICION = 'NUTRICION',
 }
 
+/** Qué horario usa un servicio (RF-103). */
+export enum TipoHorario {
+  /** El del negocio. */
+  NEGOCIO = 'NEGOCIO',
+  /** Días y franjas propios, que reemplazan a los del negocio. */
+  SEMANAL = 'SEMANAL',
+  /** Solo en fechas puntuales, con sus franjas. */
+  FECHAS = 'FECHAS',
+}
+
 export enum EstadoTurno {
   PENDIENTE_PAGO = 'PENDIENTE_PAGO',
   CONFIRMADO = 'CONFIRMADO',
