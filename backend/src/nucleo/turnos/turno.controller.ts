@@ -12,7 +12,9 @@ import {
 } from '@nestjs/common';
 import { CognitoAuthGuard } from '../../auth/cognito-auth.guard';
 import { Negocio } from '../entities/negocio.entity';
+import type { AccesoNegocio } from '../negocios/negocio-acceso.guard';
 import {
+  AccesoActual,
   NegocioAccesoGuard,
   NegocioActual,
   PermitirEmpleados,
@@ -23,7 +25,10 @@ import { TurnoService } from './turno.service';
 import type { DatosTurno } from './turno.service';
 
 @Controller('negocios/:negocioId/turnos')
-/** Agenda: el dueño y los empleados con el panel de agenda (RF-55). */
+/**
+ * Agenda: el dueño y los empleados con el panel de agenda (RF-55). El empleado
+ * que atiende turnos solo accede a los suyos (RF-105).
+ */
 @UseGuards(CognitoAuthGuard, NegocioAccesoGuard)
 @PermitirEmpleados('agenda')
 export class TurnoController {
@@ -34,36 +39,68 @@ export class TurnoController {
 
   /** Antes de ':turnoId' para que no se tome como un id. */
   @Get('pendientes-cierre')
-  pendientesDeCierre(@NegocioActual() negocio: Negocio) {
-    return this.cierres.pendientes(negocio.id);
+  pendientesDeCierre(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+  ) {
+    return this.cierres.pendientes(negocio.id, acceso.agendaPropia);
+  }
+
+  /** Quiénes atienden, para el filtro y el alta de turnos. */
+  @Get('profesionales')
+  profesionales(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+  ) {
+    return this.turnos.profesionales(negocio, acceso.agendaPropia);
   }
 
   @Get()
-  listar(@NegocioActual() negocio: Negocio, @Query('fecha') fecha?: string) {
-    return this.turnos.listar(negocio.id, fecha);
+  listar(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+    @Query('fecha') fecha?: string,
+    @Query('profesionalId') profesionalId?: string,
+  ) {
+    return this.turnos.listar(
+      negocio.id,
+      fecha,
+      acceso.agendaPropia ?? profesionalId,
+    );
   }
 
   @Post()
-  crear(@NegocioActual() negocio: Negocio, @Body() datos: DatosTurno = {}) {
-    return this.turnos.crear(negocio, datos ?? {});
+  crear(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+    @Body() datos: DatosTurno = {},
+  ) {
+    return this.turnos.crear(negocio, datos ?? {}, acceso.agendaPropia);
   }
 
   @Patch(':turnoId')
   actualizar(
     @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
     @Param('turnoId', ParseUUIDPipe) turnoId: string,
     @Body() datos: DatosTurno = {},
   ) {
-    return this.turnos.actualizar(negocio, turnoId, datos ?? {});
+    return this.turnos.actualizar(
+      negocio,
+      turnoId,
+      datos ?? {},
+      acceso.agendaPropia,
+    );
   }
 
   @Post(':turnoId/cancelar')
   @HttpCode(200)
   cancelar(
     @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
     @Param('turnoId', ParseUUIDPipe) turnoId: string,
   ) {
-    return this.turnos.cancelar(negocio, turnoId);
+    return this.turnos.cancelar(negocio, turnoId, acceso.agendaPropia);
   }
 
   /** CU 22: cerrar con resultado y nota opcional. */
@@ -71,20 +108,32 @@ export class TurnoController {
   @HttpCode(200)
   cerrar(
     @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
     @Param('turnoId', ParseUUIDPipe) turnoId: string,
     @Body() datos: DatosCierre = {},
   ) {
-    return this.cierres.cerrar(negocio, turnoId, datos ?? {});
+    return this.cierres.cerrar(
+      negocio,
+      turnoId,
+      datos ?? {},
+      acceso.agendaPropia,
+    );
   }
 
   /** CU 22 (1b): solo la nota de un turno cerrado. */
   @Patch(':turnoId/cierre')
   editarNotaDeCierre(
     @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
     @Param('turnoId', ParseUUIDPipe) turnoId: string,
     @Body() datos: DatosCierre = {},
   ) {
-    return this.cierres.editarNota(negocio, turnoId, datos ?? {});
+    return this.cierres.editarNota(
+      negocio,
+      turnoId,
+      datos ?? {},
+      acceso.agendaPropia,
+    );
   }
 
   /** RF-100: devolución registrada del pago de un turno cancelado. */
@@ -92,9 +141,10 @@ export class TurnoController {
   @HttpCode(200)
   devolver(
     @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
     @Param('turnoId', ParseUUIDPipe) turnoId: string,
   ) {
-    return this.cierres.devolver(negocio, turnoId);
+    return this.cierres.devolver(negocio, turnoId, acceso.agendaPropia);
   }
 
   /** Cobro en efectivo registrado desde el turno, con su ingreso. */
@@ -102,9 +152,15 @@ export class TurnoController {
   @HttpCode(200)
   cobrar(
     @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
     @Param('turnoId', ParseUUIDPipe) turnoId: string,
     @Body() datos: DatosCierre = {},
   ) {
-    return this.cierres.cobrar(negocio, turnoId, datos ?? {});
+    return this.cierres.cobrar(
+      negocio,
+      turnoId,
+      datos ?? {},
+      acceso.agendaPropia,
+    );
   }
 }

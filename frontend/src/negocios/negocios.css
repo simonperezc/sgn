@@ -359,3 +359,17 @@
   align-items: center;
   gap: 6px;
 }
+
+.filtro-agenda {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.filtro-agenda select {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  font: inherit;
+}

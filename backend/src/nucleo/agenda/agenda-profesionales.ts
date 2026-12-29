@@ -68,6 +68,13 @@ export function atiendeEseDia(horario: HorarioDisponible): boolean {
   return Object.values(horario).some((franjas) => franjas.length > 0);
 }
 
+/** Filtro de turnos por profesional; sin id, los de todos (RF-105). */
+export function enLaAgendaDe(profesionalId?: string): {
+  profesionalId?: string;
+} {
+  return profesionalId === undefined ? {} : { profesionalId };
+}
+
 /** Primero el dueño y después por orden de incorporación. */
 export function porIncorporacion(
   negocio: Pick<Negocio, 'propietarioId'>,

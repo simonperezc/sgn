@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { SesionVencidaError } from '../auth/api'
 import { listarServicios, OperacionRechazadaError, type Servicio } from '../negocios/api'
-import { avisoAlCliente, cancelarTurno, estadoDePago, listarTurnos, type Turno } from './api'
+import {
+  avisoAlCliente,
+  cancelarTurno,
+  estadoDePago,
+  listarProfesionalesAgenda,
+  listarTurnos,
+  type ProfesionalesAgenda,
+  type Turno,
+} from './api'
 import { fechaLarga, hoy, sumarDias } from './fechas'
 import AccionesCierre from './AccionesCierre'
 import NombreCliente from './NombreCliente'
@@ -33,6 +41,9 @@ export default function Agenda({
   const [fecha, setFecha] = useState(hoy())
   const [turnos, setTurnos] = useState<Turno[] | null>(null)
   const [servicios, setServicios] = useState<Servicio[] | null>(null)
+  const [equipo, setEquipo] = useState<ProfesionalesAgenda | null>(null)
+  /** Vacío: todas las agendas (RF-105). */
+  const [filtro, setFiltro] = useState('')
   const [modo, setModo] = useState<Modo>(null)
   const [aCancelar, setACancelar] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -40,11 +51,16 @@ export default function Agenda({
 
   useEffect(() => {
     let cancelado = false
-    Promise.all([listarTurnos(idToken, negocioId, fecha), listarServicios(idToken, negocioId)])
-      .then(([delDia, ofrecidos]) => {
+    Promise.all([
+      listarTurnos(idToken, negocioId, fecha, filtro),
+      listarServicios(idToken, negocioId),
+      listarProfesionalesAgenda(idToken, negocioId),
+    ])
+      .then(([delDia, ofrecidos, elEquipo]) => {
         if (cancelado) return
         setTurnos(delDia)
         setServicios(ofrecidos)
+        setEquipo(elEquipo)
       })
       .catch((causa: unknown) => {
         if (cancelado) return
@@ -57,7 +73,7 @@ export default function Agenda({
     return () => {
       cancelado = true
     }
-  }, [idToken, negocioId, fecha, version, onSesionVencida])
+  }, [idToken, negocioId, fecha, filtro, version, onSesionVencida])
 
   async function cancelar(turnoId: string) {
     setError(null)
@@ -78,6 +94,8 @@ export default function Agenda({
     }
   }
 
+  const variosProfesionales =
+    equipo !== null && !equipo.agendaPropia && equipo.profesionales.length > 1
   const sinServicios = servicios !== null && servicios.length === 0
 
   return (
@@ -103,6 +121,20 @@ export default function Agenda({
       </div>
       <p className="fecha-larga">{fechaLarga(fecha)}</p>
 
+      {variosProfesionales && (
+        <label className="filtro-agenda">
+          Agenda de
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>
+            <option value="">Todos</option>
+            {equipo.profesionales.map((profesional) => (
+              <option key={profesional.id} value={profesional.id}>
+                {profesional.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       {error && <p role="alert" className="error">{error}</p>}
 
       {sinServicios && (
@@ -117,12 +149,14 @@ export default function Agenda({
         </p>
       )}
 
-      {modo && servicios ? (
+      {modo && servicios && equipo ? (
         <TurnoForm
           key={modo.tipo === 'editar' ? modo.turno.id : 'nuevo'}
           idToken={idToken}
           negocioId={negocioId}
           servicios={servicios}
+          equipo={equipo}
+          profesionalInicial={filtro}
           turno={modo.tipo === 'editar' ? modo.turno : undefined}
           fechaInicial={fecha}
           onSesionVencida={onSesionVencida}
@@ -130,6 +164,8 @@ export default function Agenda({
           onGuardado={(guardado) => {
             setModo(null)
             setFecha(guardado.fecha)
+            // Que se vea el turno guardado, aunque quede en otra agenda.
+            if (filtro && filtro !== guardado.profesional.id) setFiltro('')
             setVersion((v) => v + 1)
           }}
         />
@@ -164,7 +200,9 @@ export default function Agenda({
                   <span className="etiqueta"> · Reserva por Telegram</span>
                 )}
                 {cancelado && <span className="etiqueta"> Cancelado</span>}
-                <span className="detalle-turno">Atiende: {turno.profesional.nombre}</span>
+                {!equipo?.agendaPropia && (
+                  <span className="detalle-turno">Atiende: {turno.profesional.nombre}</span>
+                )}
                 <span className="detalle-turno">Pago: {estadoDePago(turno)}</span>
                 {avisoAlCliente(turno) && (
                   <span className="detalle-turno">Aviso al cliente: {avisoAlCliente(turno)}</span>

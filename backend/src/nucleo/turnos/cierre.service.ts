@@ -31,6 +31,7 @@ import {
   precioAGuardar,
   validarPrecio,
 } from '../servicios/servicio.validacion';
+import { enLaAgendaDe } from '../agenda/agenda-profesionales';
 import { aVista, TurnoService, type TurnoVista } from './turno.service';
 
 const MAX_NOTA_CIERRE = 1000;
@@ -97,6 +98,7 @@ export class CierreService {
     negocio: Negocio,
     turnoId: string,
     datos: DatosCierre,
+    soloDe?: string,
   ): Promise<TurnoVista> {
     const errores = [
       validarResultado(datos.resultado),
@@ -106,7 +108,7 @@ export class CierreService {
       throw invalido(errores);
     }
     await this.dataSource.transaction(async (em) => {
-      const turno = await this.delNegocio(em, negocio.id, turnoId);
+      const turno = await this.delNegocio(em, negocio.id, turnoId, soloDe);
       if (turno.resultado !== null) {
         throw new ConflictException({
           message:
@@ -141,6 +143,7 @@ export class CierreService {
     negocio: Negocio,
     turnoId: string,
     datos: DatosCierre,
+    soloDe?: string,
   ): Promise<TurnoVista> {
     if ('resultado' in datos) {
       throw invalido([
@@ -155,7 +158,7 @@ export class CierreService {
       throw invalido([error]);
     }
     await this.dataSource.transaction(async (em) => {
-      const turno = await this.delNegocio(em, negocio.id, turnoId);
+      const turno = await this.delNegocio(em, negocio.id, turnoId, soloDe);
       if (turno.resultado === null) {
         throw new ConflictException({
           message: 'El turno todavía no está cerrado.',
@@ -169,10 +172,11 @@ export class CierreService {
   }
 
   /** Turnos confirmados que ya empezaron y no se cerraron, del más antiguo al más reciente. */
-  async pendientes(negocioId: string): Promise<TurnoVista[]> {
+  async pendientes(negocioId: string, soloDe?: string): Promise<TurnoVista[]> {
     const candidatos = await this.dataSource.getRepository(Turno).find({
       where: {
         negocioId,
+        ...enLaAgendaDe(soloDe),
         estado: EstadoTurno.CONFIRMADO,
         resultado: IsNull(),
         fecha: LessThanOrEqual(ahoraEnUruguay().fecha),
@@ -199,6 +203,7 @@ export class CierreService {
     negocio: Negocio,
     turnoId: string,
     datos: DatosCierre,
+    soloDe?: string,
   ): Promise<TurnoVista> {
     const indicado = datos.monto;
     if (indicado !== undefined && indicado !== null && indicado !== '') {
@@ -210,7 +215,7 @@ export class CierreService {
       }
     }
     await this.dataSource.transaction(async (em) => {
-      const turno = await this.delNegocio(em, negocio.id, turnoId);
+      const turno = await this.delNegocio(em, negocio.id, turnoId, soloDe);
       if (turno.estado !== EstadoTurno.CONFIRMADO) {
         throw new ConflictException({
           message:
@@ -278,9 +283,13 @@ export class CierreService {
    * no se editan. La devolución en sí se hace fuera del sistema (Mercado Pago
    * o en mano).
    */
-  async devolver(negocio: Negocio, turnoId: string): Promise<TurnoVista> {
+  async devolver(
+    negocio: Negocio,
+    turnoId: string,
+    soloDe?: string,
+  ): Promise<TurnoVista> {
     await this.dataSource.transaction(async (em) => {
-      const turno = await this.delNegocio(em, negocio.id, turnoId);
+      const turno = await this.delNegocio(em, negocio.id, turnoId, soloDe);
       const pago = await em.findOne(Pago, {
         where: { turnoId: turno.id },
         lock: { mode: 'pessimistic_write' },
@@ -322,14 +331,18 @@ export class CierreService {
     return this.turnos.vista(turnoId);
   }
 
-  /** RNF-7 (CP-S4-74): un turno de otro negocio responde como inexistente. */
+  /**
+   * RNF-7 (CP-S4-74): un turno de otro negocio responde como inexistente; para
+   * un empleado que atiende, también el de otro profesional (CP-S6-85).
+   */
   private async delNegocio(
     em: EntityManager,
     negocioId: string,
     turnoId: string,
+    soloDe?: string,
   ): Promise<Turno> {
     const turno = await em.findOne(Turno, {
-      where: { id: turnoId, negocioId },
+      where: { id: turnoId, negocioId, ...enLaAgendaDe(soloDe) },
       lock: { mode: 'pessimistic_write' },
     });
     if (!turno) {

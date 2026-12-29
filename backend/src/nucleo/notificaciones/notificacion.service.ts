@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import { enLaAgendaDe } from '../agenda/agenda-profesionales';
 import { Negocio } from '../entities/negocio.entity';
 import { Notificacion } from '../entities/notificacion.entity';
 import { TipoNotificacion } from '../entities/enums';
@@ -16,6 +17,7 @@ export interface NotificacionVista {
     horaInicio: string;
     cliente: string;
     servicio: string;
+    profesional: string;
   };
 }
 
@@ -31,16 +33,22 @@ const MAXIMO = 50;
 export class NotificacionService {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
-  async listar(negocio: Negocio): Promise<PanelNotificaciones> {
+  async listar(
+    negocio: Negocio,
+    soloDe?: string,
+  ): Promise<PanelNotificaciones> {
+    const propias = { negocioId: negocio.id, turno: enLaAgendaDe(soloDe) };
     const repositorio = this.dataSource.getRepository(Notificacion);
     const [notificaciones, noLeidas] = await Promise.all([
       repositorio.find({
-        where: { negocioId: negocio.id },
-        relations: { turno: { cliente: true, servicio: true } },
+        where: propias,
+        relations: {
+          turno: { cliente: true, servicio: true, profesional: true },
+        },
         order: { creadaEn: 'DESC' },
         take: MAXIMO,
       }),
-      repositorio.countBy({ negocioId: negocio.id, leida: false }),
+      repositorio.countBy({ ...propias, leida: false }),
     ]);
     return {
       noLeidas,
@@ -55,14 +63,24 @@ export class NotificacionService {
           horaInicio: n.turno.horaInicio.slice(0, 5),
           cliente: n.turno.cliente.nombre,
           servicio: n.turno.servicio.nombre,
+          profesional: n.turno.profesional.nombreVisible,
         },
       })),
     };
   }
 
-  async marcarLeidas(negocio: Negocio): Promise<void> {
-    await this.dataSource
-      .getRepository(Notificacion)
-      .update({ negocioId: negocio.id, leida: false }, { leida: true });
+  async marcarLeidas(negocio: Negocio, soloDe?: string): Promise<void> {
+    const repositorio = this.dataSource.getRepository(Notificacion);
+    const sinLeer = await repositorio.findBy({
+      negocioId: negocio.id,
+      leida: false,
+      turno: enLaAgendaDe(soloDe),
+    });
+    if (sinLeer.length > 0) {
+      await repositorio.update(
+        sinLeer.map(({ id }) => id),
+        { leida: true },
+      );
+    }
   }
 }

@@ -62,6 +62,7 @@ export default function PendientesCierre({
               ·{' '}
               <NombreCliente negocioId={negocioId} cliente={turno.cliente} enlace={verClientes} />{' '}
               · {turno.servicio.nombre}
+              <span className="detalle-turno">Atiende: {turno.profesional.nombre}</span>
               <span className="detalle-turno">Pago: {estadoDePago(turno)}</span>
             </span>
             <AccionesCierre

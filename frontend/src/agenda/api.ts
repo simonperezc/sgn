@@ -54,6 +54,8 @@ export interface DatosTurno {
   clienteId?: string
   clienteNuevo?: { nombre: string; telefono: string }
   servicioId: string | null
+  /** Solo en el alta; sin elegir, el que tenga menos turnos ese día. */
+  profesionalId?: string
   fecha: string
   horaInicio: string
 }
@@ -66,14 +68,38 @@ export async function listarTurnos(
   idToken: string,
   negocioId: string,
   fecha: string,
+  /** Vacío: las agendas de todos. */
+  profesionalId = '',
 ): Promise<Turno[]> {
-  const respuesta = await fetch(`${ruta(negocioId)}?fecha=${fecha}`, {
+  const parametros = new URLSearchParams({ fecha, ...(profesionalId && { profesionalId }) })
+  const respuesta = await fetch(`${ruta(negocioId)}?${parametros}`, {
     headers: cabeceras(idToken),
   })
   if (!respuesta.ok) {
     throw await errorDe(respuesta)
   }
   return (await respuesta.json()) as Turno[]
+}
+
+/** RF-105: quiénes atienden, para el filtro y el alta de turnos. */
+export interface ProfesionalesAgenda {
+  /** El usuario atiende turnos como empleado: solo ve los suyos. */
+  agendaPropia: boolean
+  /** `servicioIds` nulo: realiza todos los servicios. */
+  profesionales: { id: string; nombre: string; servicioIds: string[] | null }[]
+}
+
+export async function listarProfesionalesAgenda(
+  idToken: string,
+  negocioId: string,
+): Promise<ProfesionalesAgenda> {
+  const respuesta = await fetch(`${ruta(negocioId)}/profesionales`, {
+    headers: cabeceras(idToken),
+  })
+  if (!respuesta.ok) {
+    throw await errorDe(respuesta)
+  }
+  return (await respuesta.json()) as ProfesionalesAgenda
 }
 
 /** Alta (sin turnoId) o edición de un turno. */
