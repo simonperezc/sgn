@@ -12,6 +12,7 @@ import {
   type Empleado,
   type PanelEmpleados,
 } from './api'
+import Profesionales from './Profesionales'
 import SelectorPaneles from './SelectorPaneles'
 
 interface Props {
@@ -274,6 +275,14 @@ export default function Empleados({ idToken, negocioId, onSesionVencida }: Props
               </li>
             ))}
           </ul>
+
+          {/* Se vuelve a cargar cuando se agrega o se quita un empleado. */}
+          <Profesionales
+            key={panel.empleados.map((e) => e.id).join()}
+            idToken={idToken}
+            negocioId={negocioId}
+            onSesionVencida={onSesionVencida}
+          />
 
           <div className="formulario">
             <h3>Paneles por defecto</h3>

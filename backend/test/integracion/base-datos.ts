@@ -7,6 +7,7 @@ import { Usuario } from '../../src/nucleo/entities/usuario.entity';
 import { Negocio } from '../../src/nucleo/entities/negocio.entity';
 import { Cliente } from '../../src/nucleo/entities/cliente.entity';
 import { Empleado } from '../../src/nucleo/entities/empleado.entity';
+import { Profesional } from '../../src/nucleo/entities/profesional.entity';
 import { ConversacionBot } from '../../src/nucleo/entities/conversacion-bot.entity';
 import { MensajeTurno } from '../../src/nucleo/entities/mensaje-turno.entity';
 import { Notificacion } from '../../src/nucleo/entities/notificacion.entity';
@@ -53,6 +54,7 @@ export async function prepararBaseDePrueba(): Promise<DataSource> {
       Negocio,
       Cliente,
       Empleado,
+      Profesional,
       ConversacionBot,
       MensajeTurno,
       Notificacion,

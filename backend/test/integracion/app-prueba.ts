@@ -18,6 +18,8 @@ import { Cliente } from '../../src/nucleo/entities/cliente.entity';
 import { Empleado } from '../../src/nucleo/entities/empleado.entity';
 import { EmpleadoController } from '../../src/nucleo/empleados/empleado.controller';
 import { EmpleadoService } from '../../src/nucleo/empleados/empleado.service';
+import { ProfesionalController } from '../../src/nucleo/profesionales/profesional.controller';
+import { ProfesionalService } from '../../src/nucleo/profesionales/profesional.service';
 import { TurnoController } from '../../src/nucleo/turnos/turno.controller';
 import { FinanzasController } from '../../src/nucleo/finanzas/finanzas.controller';
 import { FinanzasService } from '../../src/nucleo/finanzas/finanzas.service';
@@ -95,6 +97,7 @@ export async function crearAppDePrueba(
       WebhookMercadoPagoController,
       FinanzasController,
       EmpleadoController,
+      ProfesionalController,
       WebhookTelegramController,
       NotificacionController,
     ],
@@ -105,6 +108,7 @@ export async function crearAppDePrueba(
       CierreService,
       FinanzasService,
       EmpleadoService,
+      ProfesionalService,
       ClienteService,
       FichaClienteService,
       ReservaPublicaService,

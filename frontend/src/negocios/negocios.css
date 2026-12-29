@@ -348,3 +348,7 @@
 .selector optgroup {
   font-style: normal;
 }
+
+.opciones-servicio {
+  padding-left: 24px;
+}
