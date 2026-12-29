@@ -261,3 +261,41 @@ export const NOMBRE_RESULTADO: Record<ResultadoTurno, string> = {
   REALIZADO: 'Realizado',
   NO_ASISTIO: 'No asistió',
 }
+
+/** CU 25: turno agendado dentro de un cierre o de una ausencia. */
+export interface TurnoAResolver extends Turno {
+  motivo: 'CIERRE' | 'AUSENCIA'
+}
+
+/** Resultado de una acción sobre varios turnos: los que no se pudieron traen el motivo. */
+export interface ResultadoMasivo {
+  resueltos: string[]
+  sinResolver: { id: string; motivo: string }[]
+}
+
+export async function listarTurnosAResolver(
+  idToken: string,
+  negocioId: string,
+): Promise<TurnoAResolver[]> {
+  const respuesta = await fetch(`${ruta(negocioId)}/a-resolver`, { headers: cabeceras(idToken) })
+  if (!respuesta.ok) {
+    throw await errorDe(respuesta)
+  }
+  return (await respuesta.json()) as TurnoAResolver[]
+}
+
+export async function cancelarAfectados(
+  idToken: string,
+  negocioId: string,
+  turnoIds: string[],
+): Promise<ResultadoMasivo> {
+  const respuesta = await fetch(`${ruta(negocioId)}/a-resolver/cancelar`, {
+    method: 'POST',
+    headers: cabeceras(idToken),
+    body: JSON.stringify({ turnoIds }),
+  })
+  if (!respuesta.ok) {
+    throw await errorDe(respuesta)
+  }
+  return (await respuesta.json()) as ResultadoMasivo
+}
