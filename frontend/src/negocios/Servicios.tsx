@@ -7,26 +7,50 @@ import {
   guardarServicio,
   listarServicios,
   OperacionRechazadaError,
+  type Horario,
   type Servicio,
 } from './api'
 import { precio as formatoPrecio } from '../reserva/formato'
+import { hoy } from '../agenda/fechas'
+import HorarioServicioEditor from './HorarioServicioEditor'
+import {
+  errorEnHorario,
+  horarioAGuardar,
+  horarioParaEditar,
+  resumenServicio,
+  type HorarioServicio,
+} from './horarios'
 import type { Errores } from './validacion'
 
 interface Props {
   idToken: string
   negocioId: string
+  horarioNegocio: Horario
+  /** El horario de un servicio lo define solo el dueño (CU 24). */
+  esDueno: boolean
   onSesionVencida: () => void
 }
 
 const ERROR_GENERAL = 'No pudimos completar la operación. Probá de nuevo en unos minutos.'
 
 /** CU 4, pasos 3 a 5: alta, edición y eliminación de servicios (RF-19). */
-export default function Servicios({ idToken, negocioId, onSesionVencida }: Props) {
+export default function Servicios({
+  idToken,
+  negocioId,
+  horarioNegocio,
+  esDueno,
+  onSesionVencida,
+}: Props) {
   const [servicios, setServicios] = useState<Servicio[] | null>(null)
   const [editando, setEditando] = useState<Servicio | null>(null)
   const [nombre, setNombre] = useState('')
   const [duracion, setDuracion] = useState('')
   const [precio, setPrecio] = useState('')
+  const [horario, setHorario] = useState<HorarioServicio>(() =>
+    horarioParaEditar(null, horarioNegocio, hoy()),
+  )
+  /** Si no cambió, no se envía: así un servicio con fechas pasadas se puede editar. */
+  const [horarioCambio, setHorarioCambio] = useState(false)
   const [errores, setErrores] = useState<Errores>({})
   const [aEliminar, setAEliminar] = useState<string | null>(null)
 
@@ -66,12 +90,19 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
     setNombre('')
     setDuracion('')
     setPrecio('')
+    setHorario(horarioParaEditar(null, horarioNegocio, hoy()))
+    setHorarioCambio(false)
     setErrores({})
   }
 
   async function guardar(evento: FormEvent) {
     evento.preventDefault()
     setErrores({})
+    const errorHorario = horarioCambio ? errorEnHorario(horario) : null
+    if (errorHorario) {
+      setErrores({ horario: errorHorario })
+      return
+    }
     try {
       const guardado = await guardarServicio(
         idToken,
@@ -80,6 +111,7 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
           nombre,
           duracionMin: duracion === '' ? null : Number(duracion),
           precio: precio.trim() === '' ? null : Number(precio.replace(',', '.')),
+          ...(horarioCambio ? horarioAGuardar(horario) : {}),
         },
         editando?.id,
       )
@@ -146,6 +178,16 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
           <span className="detalle">Sin precio, tus clientes solo pueden pagar en efectivo.</span>
           {errores.precio && <span role="alert" className="error">{errores.precio}</span>}
         </label>
+        {esDueno && (
+          <HorarioServicioEditor
+            valor={horario}
+            onChange={(valor) => {
+              setHorario(valor)
+              setHorarioCambio(true)
+            }}
+            error={errores.horario ?? errores.tipoHorario}
+          />
+        )}
         {errores.general && <span role="alert" className="error">{errores.general}</span>}
         <div className="acciones">
           <button type="submit">{editando ? 'Guardar cambios' : 'Agregar servicio'}</button>
@@ -164,6 +206,16 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
             <span>
               <strong>{servicio.nombre}</strong> · {servicio.duracionMin} min
               {servicio.precio !== null && ` · ${formatoPrecio(servicio.precio)}`}
+              {servicio.tipoHorario !== 'NEGOCIO' && (
+                <span className="detalle-turno">
+                  Horario propio: {resumenServicio(servicio, hoy())}
+                </span>
+              )}
+              {!servicio.seOfrece && (
+                <span className="detalle-turno error">
+                  Ningún profesional lo realiza: tus clientes no lo ven.
+                </span>
+              )}
             </span>
             {aEliminar === servicio.id ? (
               <span className="acciones">
@@ -179,6 +231,8 @@ export default function Servicios({ idToken, negocioId, onSesionVencida }: Props
                     setNombre(servicio.nombre)
                     setDuracion(String(servicio.duracionMin))
                     setPrecio(servicio.precio === null ? '' : String(Number(servicio.precio)))
+                    setHorario(horarioParaEditar(servicio, horarioNegocio, hoy()))
+                    setHorarioCambio(false)
                     setErrores({})
                   }}
                 >

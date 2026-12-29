@@ -1,11 +1,11 @@
 import { DIAS, type DiaSemana, type Franja, type Horario } from './api'
+import FranjasEditor from './FranjasEditor'
+import { FRANJA_VACIA } from './horarios'
 
 interface Props {
   horario: Horario
   onChange: (horario: Horario) => void
 }
-
-const FRANJA_VACIA: Franja = { inicio: '', fin: '' }
 
 /** Horario de atención por día, con una o más franjas (corte al mediodía). */
 export default function HorarioEditor({ horario, onChange }: Props) {
@@ -35,56 +35,11 @@ export default function HorarioEditor({ horario, onChange }: Props) {
               />
               {etiqueta}
             </label>
-            <div className="horario-franjas">
-              {franjas.map((franja, indice) => {
-                const cambiar = (cambios: Partial<Franja>) =>
-                  cambiarDia(
-                    dia,
-                    franjas.map((actual, i) =>
-                      i === indice ? { ...actual, ...cambios } : actual,
-                    ),
-                  )
-                return (
-                  <div className="horario-franja" key={indice}>
-                    <input
-                      type="time"
-                      aria-label={`${etiqueta}: hora de inicio`}
-                      value={franja.inicio}
-                      onChange={(evento) => cambiar({ inicio: evento.target.value })}
-                    />
-                    <span>a</span>
-                    <input
-                      type="time"
-                      aria-label={`${etiqueta}: hora de fin`}
-                      value={franja.fin}
-                      onChange={(evento) => cambiar({ fin: evento.target.value })}
-                    />
-                    <button
-                      type="button"
-                      className="boton-texto"
-                      aria-label={`Quitar franja del ${etiqueta}`}
-                      onClick={() =>
-                        cambiarDia(
-                          dia,
-                          franjas.filter((_, i) => i !== indice),
-                        )
-                      }
-                    >
-                      Quitar
-                    </button>
-                  </div>
-                )
-              })}
-              {franjas.length > 0 && (
-                <button
-                  type="button"
-                  className="boton-texto"
-                  onClick={() => cambiarDia(dia, [...franjas, FRANJA_VACIA])}
-                >
-                  Agregar franja
-                </button>
-              )}
-            </div>
+            <FranjasEditor
+              etiqueta={etiqueta}
+              franjas={franjas}
+              onChange={(nuevas) => cambiarDia(dia, nuevas)}
+            />
           </div>
         )
       })}

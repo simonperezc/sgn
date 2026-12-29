@@ -12,7 +12,10 @@ import { Negocio } from '../entities/negocio.entity';
 import { Servicio } from '../entities/servicio.entity';
 import { Turno } from '../entities/turno.entity';
 import { pendientesVigentes, turnosQueOcupan } from '../agenda/vigencia';
-import { horarioDelDia } from '../agenda/agenda-profesionales';
+import {
+  horarioDelDia,
+  serviciosOfrecidos,
+} from '../agenda/agenda-profesionales';
 import { TipoHorario } from '../entities/enums';
 import type { ErrorCampo, Franja } from '../negocios/negocio.validacion';
 import {
@@ -44,9 +47,11 @@ export interface ServicioVista {
   /** Horario propio (RF-103): el del negocio, semanal o por fechas. */
   tipoHorario: TipoHorario;
   horario: Record<string, Franja[]> | null;
+  /** Falso si ningún profesional lo realiza: los clientes no lo ven. */
+  seOfrece: boolean;
 }
 
-function aVista(servicio: Servicio): ServicioVista {
+function aVista(servicio: Servicio, seOfrece: boolean): ServicioVista {
   return {
     id: servicio.id,
     nombre: servicio.nombre,
@@ -54,6 +59,7 @@ function aVista(servicio: Servicio): ServicioVista {
     precio: servicio.precio,
     tipoHorario: servicio.tipoHorario,
     horario: servicio.horario,
+    seOfrece,
   };
 }
 
@@ -94,7 +100,12 @@ export class ServicioService {
       where: { negocioId, activo: true },
       order: { nombre: 'ASC' },
     });
-    return servicios.map(aVista);
+    const ofrecidos = await serviciosOfrecidos(
+      this.dataSource.manager,
+      negocioId,
+    );
+    const ids = new Set(ofrecidos.map((servicio) => servicio.id));
+    return servicios.map((servicio) => aVista(servicio, ids.has(servicio.id)));
   }
 
   async crear(negocioId: string, datos: DatosServicio): Promise<ServicioVista> {
@@ -114,7 +125,7 @@ export class ServicioService {
         ...horarioElegido(datos),
       }),
     );
-    return aVista(servicio);
+    return this.vista(this.dataSource.manager, servicio);
   }
 
   /**
@@ -155,7 +166,7 @@ export class ServicioService {
         servicio.duracionMin = datos.duracionMin as number;
         await this.reflejarDuracion(em, negocio, servicio);
       }
-      return aVista(await em.save(servicio));
+      return this.vista(em, await em.save(servicio));
     });
   }
 
@@ -271,6 +282,17 @@ export class ServicioService {
       turno.horaFin = aHora(nuevoRango(turno).fin);
     }
     await em.save(afectados);
+  }
+
+  private async vista(
+    em: EntityManager,
+    servicio: Servicio,
+  ): Promise<ServicioVista> {
+    const ofrecidos = await serviciosOfrecidos(em, servicio.negocioId);
+    return aVista(
+      servicio,
+      ofrecidos.some(({ id }) => id === servicio.id),
+    );
   }
 
   /** Los horarios los define solo el dueño, aunque un empleado edite servicios. */

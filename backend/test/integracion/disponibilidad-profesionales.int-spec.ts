@@ -365,6 +365,15 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
       atiende: false,
       horarios: [],
     });
+    // El negocio ve cuáles no se ofrecen.
+    const propios = await api()
+      .get(`${base()}/servicios`)
+      .set('Authorization', como(IAM_DUENA))
+      .expect(200);
+    expect(propios.body).toMatchObject([
+      { nombre: 'Consulta', seOfrece: true },
+      { nombre: 'Limpieza', seOfrece: false },
+    ]);
     const alta = await api()
       .post(`${base()}/turnos`)
       .set('Authorization', como(IAM_DUENA))
