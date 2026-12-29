@@ -41,12 +41,14 @@ const DATOS_VACIOS: DatosCliente = { nombre: '', telefono: '', nota: '' }
 
 /**
  * Formulario público de reserva (CU 7 y CU 8), sin cuenta, en 3 pasos (RNF-19):
- * (1) servicio, fecha y horario; (2) datos, nota y cláusula; (3) forma de pago.
+ * (1) servicio, profesional, fecha y horario; (2) datos, nota y cláusula; (3) forma de pago.
  */
 export default function Reserva() {
   const { negocioId = '' } = useParams()
   const [carga, setCarga] = useState<Carga>({ estado: 'cargando' })
   const [servicioId, setServicioId] = useState<string | null>(null)
+  /** Nulo: "Cualquiera" (RF-104). */
+  const [profesionalId, setProfesionalId] = useState<string | null>(null)
   const [fecha, setFecha] = useState(hoy)
   const [horario, setHorario] = useState<string | null>(null)
   const [horarios, setHorarios] = useState<Horarios | null>(null)
@@ -82,12 +84,12 @@ export default function Reserva() {
     }
   }, [negocioId])
 
-  const clave = servicioId ? `${servicioId}|${fecha}` : null
+  const clave = servicioId ? `${servicioId}|${profesionalId ?? ''}|${fecha}` : null
 
   useEffect(() => {
     if (!servicioId || !clave) return
     let cancelado = false
-    obtenerDisponibilidad(negocioId, servicioId, fecha)
+    obtenerDisponibilidad(negocioId, servicioId, fecha, profesionalId ?? undefined)
       .then((datos) => {
         if (!cancelado) setHorarios({ clave, datos })
       })
@@ -97,7 +99,7 @@ export default function Reserva() {
     return () => {
       cancelado = true
     }
-  }, [negocioId, servicioId, fecha, clave])
+  }, [negocioId, servicioId, profesionalId, fecha, clave])
 
   if (carga.estado === 'cargando') {
     return (
@@ -117,6 +119,9 @@ export default function Reserva() {
 
   const { negocio } = carga
   const servicio = negocio.servicios.find((s) => s.id === servicioId) ?? null
+  // Con uno solo no se pregunta (CP-S6-78).
+  const eligeProfesional = servicio !== null && servicio.profesionales.length > 1
+  const profesional = servicio?.profesionales.find((p) => p.id === profesionalId) ?? null
   const actuales = horarios && horarios.clave === clave ? horarios : null
 
   const cabecera = (
@@ -146,7 +151,12 @@ export default function Reserva() {
       <main className="area reserva">
         {cabecera}
         <h2>¡Listo! Tu turno quedó reservado</h2>
-        <ResumenReserva fecha={reserva.fecha} horario={reserva.horaInicio} servicio={reserva.servicio} />
+        <ResumenReserva
+          fecha={reserva.fecha}
+          horario={reserva.horaInicio}
+          servicio={reserva.servicio}
+          profesional={reserva.profesional}
+        />
         {reserva.metodoPago === 'EFECTIVO' && <p>El pago se hace en efectivo al llegar.</p>}
         <VincularTelegram negocioId={negocio.id} />
         <p>
@@ -180,6 +190,7 @@ export default function Reserva() {
     try {
       const creada = await reservar(negocio.id, {
         servicioId: servicio.id,
+        profesionalId: profesionalId ?? undefined,
         fecha,
         horaInicio: horario,
         nombre: datos.nombre.trim(),
@@ -212,6 +223,14 @@ export default function Reserva() {
         setHorario(null)
         setAviso(error.message)
         setPaso(1)
+      } else if (error.motivo === 'PROFESIONAL_NO_DISPONIBLE') {
+        // El elegido dejó de atender: vuelve al paso 1 con las opciones actualizadas.
+        const actualizado = await obtenerNegocioPublico(negocio.id).catch(() => negocio)
+        setCarga({ estado: 'listo', negocio: actualizado })
+        setProfesionalId(null)
+        setHorario(null)
+        setAviso(error.message)
+        setPaso(1)
       } else if (error.campos.some((c) => ['servicioId', 'fecha', 'horaInicio'].includes(c.campo))) {
         setHorario(null)
         setAviso(error.campos[0].mensaje)
@@ -240,7 +259,14 @@ export default function Reserva() {
   const enLineaPosible = negocio.pagoEnLinea && Number(servicio?.precio) > 0
 
   if ((paso === 2 || paso === 3) && servicio && horario) {
-    const resumen = <ResumenReserva fecha={fecha} horario={horario} servicio={servicio.nombre} />
+    const resumen = (
+      <ResumenReserva
+        fecha={fecha}
+        horario={horario}
+        servicio={servicio.nombre}
+        profesional={profesional?.nombre ?? null}
+      />
+    )
     return (
       <main className="area reserva">
         {cabecera}
@@ -307,6 +333,7 @@ export default function Reserva() {
                   checked={opcion.id === servicioId}
                   onChange={() => {
                     setServicioId(opcion.id)
+                    setProfesionalId(null)
                     setHorario(null)
                     setAviso(null)
                   }}
@@ -323,6 +350,27 @@ export default function Reserva() {
             ))}
           </div>
         </fieldset>
+
+        {servicio && eligeProfesional && (
+          <label>
+            ¿Con quién querés atenderte?
+            <select
+              value={profesionalId ?? ''}
+              onChange={(e) => {
+                setProfesionalId(e.target.value || null)
+                setHorario(null)
+                setAviso(null)
+              }}
+            >
+              <option value="">Cualquiera</option>
+              {servicio.profesionales.map((opcion) => (
+                <option key={opcion.id} value={opcion.id}>
+                  {opcion.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {servicio && (
           <label>
@@ -352,7 +400,9 @@ export default function Reserva() {
             )}
             {actuales?.datos && !actuales.datos.atiende && (
               <p role="alert" className="aviso">
-                El negocio no atiende ese día. Elegí otra fecha.
+                {profesional
+                  ? `${profesional.nombre} no atiende ese día. Elegí otra fecha u otra persona.`
+                  : 'Ese día no se atiende. Elegí otra fecha.'}
               </p>
             )}
             {actuales?.datos?.atiende && actuales.datos.horarios.length === 0 && (
@@ -393,16 +443,19 @@ export default function Reserva() {
 
 function ResumenReserva({
   servicio,
+  profesional,
   fecha,
   horario,
 }: {
   servicio: string
+  profesional: string | null
   fecha: string
   horario: string
 }) {
   return (
     <p className="aviso">
-      {servicio}: {fechaLarga(fecha)}, {horario} h
+      {servicio}
+      {profesional && ` con ${profesional}`}: {fechaLarga(fecha)}, {horario} h
     </p>
   )
 }

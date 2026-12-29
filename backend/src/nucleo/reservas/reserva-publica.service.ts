@@ -28,7 +28,9 @@ import {
   atiendeEseDia,
   horariosConLugar,
   profesionalesDelServicio,
-  serviciosOfrecidos,
+  nombreSiHayVarios,
+  quienesAtienden,
+  realiza,
 } from '../agenda/agenda-profesionales';
 import { turnosQueOcupan } from '../agenda/vigencia';
 import {
@@ -59,6 +61,14 @@ export const HORIZONTE_DIAS = 60;
 
 /** Minutos que una reserva con pago en línea retiene el horario (CU 8, 4a). */
 export const RETENCION_MIN = 15;
+
+/** El elegido dejó de atender o de realizar el servicio (CU 9, 2a). */
+const PROFESIONAL_NO_DISPONIBLE = () =>
+  new ConflictException({
+    message:
+      'El profesional que elegiste ya no está disponible. Elegí de nuevo.',
+    motivo: 'PROFESIONAL_NO_DISPONIBLE',
+  });
 
 const PAGO_EN_LINEA_NO_DISPONIBLE = () =>
   new ConflictException({
@@ -96,6 +106,8 @@ export interface ReservaCreada {
   horaInicio: string;
   horaFin: string;
   servicio: string;
+  /** Quién lo atiende, si en el negocio atiende más de una persona. */
+  profesional: string | null;
   /** Pago en línea: URL del checkout de Mercado Pago a la que se redirige. */
   urlPago?: string;
 }
@@ -116,6 +128,12 @@ function validarReserva(datos: DatosReserva): ErrorCampo[] {
     typeof datos.servicioId === 'string' && UUID.test(datos.servicioId)
       ? null
       : { campo: 'servicioId', mensaje: 'Elegí el servicio' },
+    // Sin elegir: "Cualquiera" (RF-104).
+    datos.profesionalId === undefined ||
+    datos.profesionalId === null ||
+    (typeof datos.profesionalId === 'string' && UUID.test(datos.profesionalId))
+      ? null
+      : { campo: 'profesionalId', mensaje: 'Elegí un profesional' },
     validarFecha(datos.fecha),
     validarHora(datos.horaInicio),
     typeof datos.nombre === 'string' && datos.nombre.trim() !== ''
@@ -170,6 +188,8 @@ export interface NegocioPublico {
     nombre: string;
     duracionMin: number;
     precio: string | null;
+    /** Quiénes lo realizan: solo su nombre visible (CP-S6-59). */
+    profesionales: { id: string; nombre: string }[];
   }[];
   /** Mercado Pago configurado; además, el servicio tiene que tener precio. */
   pagoEnLinea: boolean;
@@ -301,6 +321,7 @@ export class ReservaPublicaService {
         fecha,
         horaInicio,
         servicio,
+        await this.candidatos(em, negocio, servicio, datos.profesionalId),
       );
 
       // RF-89, RF-90: busca al cliente por teléfono o lo crea. Una ficha
@@ -372,6 +393,7 @@ export class ReservaPublicaService {
         horaInicio: turno.horaInicio.slice(0, 5),
         horaFin: turno.horaFin.slice(0, 5),
         servicio: servicio.nombre,
+        profesional: await nombreSiHayVarios(em, negocio.id, profesional),
         ...(urlPago ? { urlPago } : {}),
       };
     });
@@ -410,6 +432,24 @@ export class ReservaPublicaService {
     return preferencia.urlPago;
   }
 
+  /** El profesional elegido o, sin elegir, todos los que realizan el servicio. */
+  private async candidatos(
+    em: EntityManager,
+    negocio: Negocio,
+    servicio: Servicio,
+    elegidoId: unknown,
+  ): Promise<Profesional[]> {
+    const posibles = await profesionalesDelServicio(em, negocio, servicio.id);
+    if (elegidoId === undefined || elegidoId === null) {
+      return posibles;
+    }
+    const elegido = posibles.filter(({ id }) => id === elegidoId);
+    if (elegido.length === 0) {
+      throw PROFESIONAL_NO_DISPONIBLE();
+    }
+    return elegido;
+  }
+
   /**
    * Asigna el turno a un profesional libre (RF-104). CU 7 (4a): si el horario
    * ya no está disponible, se informa con la lista actualizada.
@@ -420,12 +460,13 @@ export class ReservaPublicaService {
     fecha: string,
     horaInicio: string,
     servicio: Servicio,
+    profesionales: Profesional[],
   ): Promise<Profesional> {
     const agendas = await agendasDelDia(
       em,
       negocio,
       servicio,
-      await profesionalesDelServicio(em, negocio, servicio.id),
+      profesionales,
       fecha,
     );
     const resultado = asignarProfesional(
@@ -483,8 +524,12 @@ export class ReservaPublicaService {
 
   async negocio(negocioId: string): Promise<NegocioPublico> {
     const negocio = await this.negocioActivo(negocioId);
-    const [servicios, tieneFoto] = await Promise.all([
-      serviciosOfrecidos(this.dataSource.manager, negocio.id),
+    const [servicios, profesionales, tieneFoto] = await Promise.all([
+      this.dataSource.getRepository(Servicio).find({
+        where: { negocioId: negocio.id, activo: true },
+        order: { nombre: 'ASC' },
+      }),
+      quienesAtienden(this.dataSource.manager, negocio),
       this.dataSource
         .getRepository(NegocioFoto)
         .existsBy({ negocioId: negocio.id }),
@@ -495,12 +540,18 @@ export class ReservaPublicaService {
       direccion: negocio.direccion,
       contacto: negocio.contacto,
       tieneFoto,
-      servicios: servicios.map((servicio) => ({
-        id: servicio.id,
-        nombre: servicio.nombre,
-        duracionMin: servicio.duracionMin,
-        precio: servicio.precio,
-      })),
+      // Los que no realiza nadie no se ofrecen (CP-S6-72).
+      servicios: servicios
+        .map((servicio) => ({
+          id: servicio.id,
+          nombre: servicio.nombre,
+          duracionMin: servicio.duracionMin,
+          precio: servicio.precio,
+          profesionales: profesionales
+            .filter((profesional) => realiza(profesional, servicio.id))
+            .map(({ id, nombreVisible }) => ({ id, nombre: nombreVisible })),
+        }))
+        .filter((servicio) => servicio.profesionales.length > 0),
       pagoEnLinea: this.mp.configurado(),
     };
   }
@@ -516,11 +567,15 @@ export class ReservaPublicaService {
     return foto;
   }
 
-  /** Horarios libres de un servicio en una fecha (RF-29, CU 7 paso 3). */
+  /**
+   * Horarios libres de un servicio en una fecha (RF-29, CU 7 paso 3): los del
+   * profesional elegido o, sin elegir, los de todos los que lo realizan.
+   */
   async disponibilidad(
     negocioId: string,
     servicioId: unknown,
     fecha: unknown,
+    profesionalId?: unknown,
   ): Promise<DisponibilidadPublica> {
     const negocio = await this.negocioActivo(negocioId);
     if (validarFecha(fecha)) {
@@ -550,7 +605,7 @@ export class ReservaPublicaService {
       em,
       negocio,
       servicio,
-      await profesionalesDelServicio(em, negocio, servicio.id),
+      await this.candidatos(em, negocio, servicio, profesionalId),
       dia,
     );
     return {

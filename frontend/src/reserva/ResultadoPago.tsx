@@ -97,7 +97,8 @@ export default function ResultadoPago() {
     const { reserva } = consulta
     const resumen = (
       <p className="aviso">
-        {reserva.servicio}: {fechaLarga(reserva.fecha)}, {reserva.horaInicio} h
+        {reserva.servicio}
+        {reserva.profesional && ` con ${reserva.profesional}`}: {fechaLarga(reserva.fecha)}, {reserva.horaInicio} h
       </p>
     )
     if (reserva.estado === 'CONFIRMADA') {

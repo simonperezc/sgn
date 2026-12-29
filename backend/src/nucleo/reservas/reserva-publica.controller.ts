@@ -44,8 +44,14 @@ export class ReservaPublicaController {
     @Param('negocioId') negocioId: string,
     @Query('servicioId') servicioId: unknown,
     @Query('fecha') fecha: unknown,
+    @Query('profesionalId') profesionalId?: unknown,
   ) {
-    return this.reservas.disponibilidad(negocioId, servicioId, fecha);
+    return this.reservas.disponibilidad(
+      negocioId,
+      servicioId,
+      fecha,
+      profesionalId,
+    );
   }
 
   @Get('politica')
