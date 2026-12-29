@@ -7,6 +7,7 @@ import {
   bloquearFechas,
   seSuperponen,
 } from '../agenda/disponibilidad';
+import { nombreSiHayVarios } from '../agenda/agenda-profesionales';
 import { turnosQueOcupan } from '../agenda/vigencia';
 import {
   EstadoPago,
@@ -49,6 +50,8 @@ export interface EstadoReserva {
   fecha: string;
   horaInicio: string;
   servicio: string;
+  /** Quién lo atiende, si en el negocio atiende más de una persona. */
+  profesional: string | null;
 }
 
 /** Cómo terminó un pago en línea, para avisarle al cliente (CU 9). */
@@ -238,7 +241,7 @@ export class PagosService {
     }
     const turno = await this.dataSource.getRepository(Turno).findOne({
       where: { id: reservaId, negocioId },
-      relations: { servicio: true },
+      relations: { servicio: true, profesional: true },
     });
     if (!turno) {
       throw new NotFoundException('No encontramos la reserva');
@@ -264,6 +267,11 @@ export class PagosService {
       fecha: turno.fecha,
       horaInicio: turno.horaInicio.slice(0, 5),
       servicio: turno.servicio.nombre,
+      profesional: await nombreSiHayVarios(
+        this.dataSource.manager,
+        negocioId,
+        turno.profesional,
+      ),
     };
   }
 }

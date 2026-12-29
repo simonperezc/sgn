@@ -9,7 +9,9 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import {
   atiendeEseDia,
+  conProfesional,
   horarioDelDia,
+  nombreSiHayVarios,
   profesionalesDelServicio,
   serviciosOfrecidos,
 } from '../../agenda/agenda-profesionales';
@@ -25,6 +27,7 @@ import {
   TipoNotificacion,
 } from '../../entities/enums';
 import { Negocio } from '../../entities/negocio.entity';
+import { Profesional } from '../../entities/profesional.entity';
 import { Servicio } from '../../entities/servicio.entity';
 import { Turno } from '../../entities/turno.entity';
 import { Notificacion } from '../../entities/notificacion.entity';
@@ -66,6 +69,7 @@ export const PREFIJO_VINCULAR = 'vin_';
 type Paso =
   | 'INICIO'
   | 'SERVICIO'
+  | 'PROFESIONAL'
   | 'FECHA'
   | 'HORARIO'
   | 'CONSENTIMIENTO'
@@ -88,6 +92,8 @@ const TEXTO = {
   noEntendi:
     'No entendí tu mensaje. Usá los botones o escribí /reservar para pedir un turno o /cancelar para cancelar uno.',
   noVigente: 'Esa opción ya no está disponible.',
+  profesionalNoDisponible: 'El profesional que elegiste ya no está disponible.',
+  cualquiera: 'Cualquiera',
   yaCancelado: 'Ese turno ya está cancelado.',
   vencida: 'La conversación anterior venció. Empecemos de nuevo.',
   error:
@@ -272,9 +278,19 @@ export class BotService implements OnModuleInit {
     comando: string | null,
   ): Promise<Respuesta | null> {
     const [clave, valor] = dato ? partir(dato) : [undefined, undefined];
+    if (
+      (paso === 'FECHA' || paso === 'HORARIO') &&
+      !(await this.elegidoDisponible(c, negocio))
+    ) {
+      return this.elegirOtroProfesional(c, negocio);
+    }
     switch (paso) {
       case 'SERVICIO':
         return clave === 'srv' ? this.elegirServicio(c, negocio, valor) : null;
+      case 'PROFESIONAL':
+        return clave === 'prof'
+          ? this.elegirProfesional(c, negocio, valor)
+          : null;
       case 'FECHA':
         if (clave === 'f') return this.elegirFecha(c, negocio, valor);
         if (clave === 'fmas' && FECHA.test(valor)) {
@@ -361,6 +377,8 @@ export class BotService implements OnModuleInit {
     switch (c.paso as Paso) {
       case 'SERVICIO':
         return this.empezarReserva(c, negocio);
+      case 'PROFESIONAL':
+        return this.pedirProfesional(c, negocio);
       case 'FECHA':
         return this.listaFechas(c, negocio);
       case 'HORARIO':
@@ -526,8 +544,94 @@ export class BotService implements OnModuleInit {
       ];
     }
     c.datos = { servicioId: servicio.id };
+    return this.pedirProfesional(c, negocio);
+  }
+
+  /**
+   * CU 9, paso 2 (RF-104): elegir un profesional o "Cualquiera". Si uno solo
+   * realiza el servicio, no se pregunta (CP-S6-78).
+   */
+  private async pedirProfesional(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Respuesta> {
+    c.datos = { servicioId: c.datos.servicioId };
+    const profesionales = await this.profesionales(c, negocio);
+    if (profesionales.length <= 1) {
+      c.paso = 'FECHA';
+      return this.listaFechas(c, negocio);
+    }
+    c.paso = 'PROFESIONAL';
+    return [
+      {
+        texto: '¿Con quién querés atenderte?',
+        botones: [
+          [{ texto: TEXTO.cualquiera, dato: 'prof:todos' }],
+          ...profesionales.map(({ id, nombreVisible }) => [
+            { texto: nombreVisible, dato: `prof:${id}` },
+          ]),
+        ],
+      },
+    ];
+  }
+
+  private async elegirProfesional(
+    c: ConversacionBot,
+    negocio: Negocio,
+    valor: string,
+  ): Promise<Respuesta> {
+    if (valor === 'todos') {
+      c.datos = { ...c.datos, profesional: TEXTO.cualquiera };
+    } else {
+      const elegido = (await this.profesionales(c, negocio)).find(
+        ({ id }) => id === valor,
+      );
+      if (!elegido) {
+        return this.elegirOtroProfesional(c, negocio);
+      }
+      c.datos = {
+        ...c.datos,
+        profesionalId: elegido.id,
+        profesional: elegido.nombreVisible,
+      };
+    }
     c.paso = 'FECHA';
     return this.listaFechas(c, negocio);
+  }
+
+  /** CU 9 (2a), CP-S6-80: avisa y vuelve a mostrar las opciones. */
+  private async elegirOtroProfesional(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Respuesta> {
+    return [
+      { texto: TEXTO.profesionalNoDisponible },
+      ...(await this.pedirProfesional(c, negocio)),
+    ];
+  }
+
+  private async elegidoDisponible(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<boolean> {
+    return (
+      !c.datos.profesionalId ||
+      (await this.profesionales(c, negocio)).length > 0
+    );
+  }
+
+  /** Quiénes realizan el servicio; con uno elegido, solo ese. */
+  private async profesionales(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Profesional[]> {
+    const posibles = await profesionalesDelServicio(
+      this.dataSource.manager,
+      negocio,
+      c.datos.servicioId,
+    );
+    const elegidoId = c.datos.profesionalId;
+    return elegidoId ? posibles.filter(({ id }) => id === elegidoId) : posibles;
   }
 
   /**
@@ -539,13 +643,7 @@ export class BotService implements OnModuleInit {
     negocio: Negocio,
   ): Promise<Respuesta> {
     const servicio = await this.servicio(negocio, c.datos.servicioId);
-    const profesionales = servicio
-      ? await profesionalesDelServicio(
-          this.dataSource.manager,
-          negocio,
-          servicio.id,
-        )
-      : [];
+    const profesionales = servicio ? await this.profesionales(c, negocio) : [];
     const atienden = (fecha: string) =>
       servicio !== null &&
       profesionales.some((profesional) =>
@@ -639,6 +737,7 @@ export class BotService implements OnModuleInit {
         negocio.id,
         datos.servicioId,
         datos.fecha,
+        datos.profesionalId,
       );
       return disponibilidad.horarios;
     } catch (error) {
@@ -786,6 +885,9 @@ export class BotService implements OnModuleInit {
       texto: [
         'Revisá tu reserva:',
         `• Servicio: ${servicio?.nombre ?? ''}`,
+        ...(c.datos.profesional
+          ? [`• Profesional: ${c.datos.profesional}`]
+          : []),
         `• Día y hora: ${fechaLarga(c.datos.fecha)} a las ${c.datos.horaInicio}`,
         `• A nombre de: ${c.datos.nombre}`,
         `• Pago: ${pago}`,
@@ -815,6 +917,7 @@ export class BotService implements OnModuleInit {
         negocio.id,
         {
           servicioId: d.servicioId,
+          profesionalId: d.profesionalId,
           fecha: d.fecha,
           horaInicio: d.horaInicio,
           nombre: d.nombre,
@@ -825,7 +928,7 @@ export class BotService implements OnModuleInit {
         { canal: Canal.TELEGRAM, telegramChatId: c.chatId },
       );
       this.reiniciar(c);
-      const cuando = `${reserva.servicio} el ${fechaLarga(reserva.fecha)} a las ${reserva.horaInicio} en ${negocio.nombre}`;
+      const cuando = `${reserva.servicio}${conProfesional(reserva.profesional)} el ${fechaLarga(reserva.fecha)} a las ${reserva.horaInicio} en ${negocio.nombre}`;
       if (reserva.urlPago) {
         return [
           {
@@ -866,6 +969,8 @@ export class BotService implements OnModuleInit {
           negocio,
           'Ese horario se ocupó recién y no pudimos reservarlo. Elegí otro.',
         );
+      case 'PROFESIONAL_NO_DISPONIBLE':
+        return this.elegirOtroProfesional(c, negocio);
       case 'PAGO_EN_LINEA_NO_DISPONIBLE':
         c.datos = { ...c.datos, metodoPago: MetodoPago.EFECTIVO };
         c.paso = 'CONFIRMACION';
@@ -1172,13 +1277,25 @@ export class BotService implements OnModuleInit {
   private async avisarPago(resultado: ResultadoPago): Promise<void> {
     const turno = await this.dataSource.getRepository(Turno).findOne({
       where: { id: resultado.turnoId },
-      relations: { cliente: true, servicio: true, negocio: true },
+      relations: {
+        cliente: true,
+        servicio: true,
+        negocio: true,
+        profesional: true,
+      },
     });
     const chatId = turno?.cliente.telegramChatId;
     if (!turno || turno.canal !== Canal.TELEGRAM || !chatId) {
       return;
     }
-    const cuando = `${turno.servicio.nombre} el ${fechaLarga(turno.fecha)} a las ${turno.horaInicio.slice(0, 5)} en ${turno.negocio.nombre}`;
+    const quien = conProfesional(
+      await nombreSiHayVarios(
+        this.dataSource.manager,
+        turno.negocioId,
+        turno.profesional,
+      ),
+    );
+    const cuando = `${turno.servicio.nombre}${quien} el ${fechaLarga(turno.fecha)} a las ${turno.horaInicio.slice(0, 5)} en ${turno.negocio.nombre}`;
     const texto = {
       CONFIRMADO: `¡Pago acreditado! Tu turno quedó confirmado: ${cuando}. Si necesitás cancelarlo, escribí /cancelar.`,
       RECHAZADO: `El pago no se completó, así que el turno de ${cuando} no quedó confirmado y el horario se liberó. Podés reintentar el pago desde el mismo enlace mientras el horario siga libre, o escribir /reservar.`,

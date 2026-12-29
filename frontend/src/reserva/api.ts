@@ -16,6 +16,8 @@ export interface ServicioPublico {
   nombre: string
   duracionMin: number
   precio: string | null
+  /** Quiénes lo realizan, con su nombre visible (RF-104). */
+  profesionales: { id: string; nombre: string }[]
 }
 
 export interface Disponibilidad {
@@ -74,8 +76,14 @@ export function obtenerDisponibilidad(
   negocioId: string,
   servicioId: string,
   fecha: string,
+  /** Sin elegir: los horarios de todos los que realizan el servicio. */
+  profesionalId?: string,
 ): Promise<Disponibilidad> {
-  const consulta = new URLSearchParams({ servicioId, fecha })
+  const consulta = new URLSearchParams({
+    servicioId,
+    fecha,
+    ...(profesionalId && { profesionalId }),
+  })
   return pedir<Disponibilidad>(`${ruta(negocioId)}/disponibilidad?${consulta}`)
 }
 
@@ -90,6 +98,8 @@ export type MetodoPago = 'EFECTIVO' | 'MERCADO_PAGO'
 
 export interface DatosReserva {
   servicioId: string
+  /** Sin elegir ("Cualquiera"), se asigna al que tenga menos turnos ese día. */
+  profesionalId?: string
   fecha: string
   horaInicio: string
   nombre: string
@@ -109,6 +119,8 @@ export interface ReservaCreada {
   horaInicio: string
   horaFin: string
   servicio: string
+  /** Quién atiende; nulo si en el negocio atiende una sola persona. */
+  profesional: string | null
   /** Pago en línea: checkout de Mercado Pago al que se redirige. */
   urlPago?: string
 }
@@ -122,6 +134,8 @@ export interface EstadoReserva {
   fecha: string
   horaInicio: string
   servicio: string
+  /** Quién atiende; nulo si en el negocio atiende una sola persona. */
+  profesional: string | null
 }
 
 /** Con el id de pago que agrega Mercado Pago al volver, el backend lo consulta antes de responder. */

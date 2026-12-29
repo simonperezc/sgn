@@ -89,7 +89,7 @@ export function porIncorporacion(
   );
 }
 
-function realiza(profesional: Profesional, servicioId: string): boolean {
+export function realiza(profesional: Profesional, servicioId: string): boolean {
   return (
     profesional.todosLosServicios ||
     profesional.servicios.some((servicio) => servicio.id === servicioId)
@@ -102,13 +102,39 @@ export async function profesionalesDelServicio(
   negocio: Negocio,
   servicioId: string,
 ): Promise<Profesional[]> {
+  return (await quienesAtienden(em, negocio)).filter((profesional) =>
+    realiza(profesional, servicioId),
+  );
+}
+
+/** Todos los que atienden turnos, por orden de incorporación. */
+export async function quienesAtienden(
+  em: EntityManager,
+  negocio: Negocio,
+): Promise<Profesional[]> {
   const profesionales = await em.find(Profesional, {
     where: { negocioId: negocio.id, atiende: true },
     relations: { servicios: true },
   });
-  return porIncorporacion(negocio, profesionales).filter((profesional) =>
-    realiza(profesional, servicioId),
-  );
+  return porIncorporacion(negocio, profesionales);
+}
+
+/**
+ * Nombre visible para los mensajes al cliente, solo si en el negocio atiende
+ * más de una persona; si no, nulo.
+ */
+export async function nombreSiHayVarios(
+  em: EntityManager,
+  negocioId: string,
+  profesional: Pick<Profesional, 'nombreVisible'>,
+): Promise<string | null> {
+  const cantidad = await em.countBy(Profesional, { negocioId, atiende: true });
+  return cantidad > 1 ? profesional.nombreVisible : null;
+}
+
+/** " con Dra. Pérez", o vacío si no hace falta nombrar a nadie. */
+export function conProfesional(nombre: string | null): string {
+  return nombre ? ` con ${nombre}` : '';
 }
 
 /**

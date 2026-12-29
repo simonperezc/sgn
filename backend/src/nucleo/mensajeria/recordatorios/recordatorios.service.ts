@@ -6,6 +6,7 @@ import {
   EstadoTurno,
   TipoMensajeTurno,
 } from '../../entities/enums';
+import { conProfesional } from '../../agenda/agenda-profesionales';
 import { MensajeTurno } from '../../entities/mensaje-turno.entity';
 import { fechaLarga, HORAS_LIMITE_CANCELACION } from '../bot/bot-formato';
 import {
@@ -30,6 +31,8 @@ interface Pendiente {
   servicio: string;
   negocio: string;
   contacto: string | null;
+  /** Quién lo atiende, si en el negocio atiende más de una persona. */
+  profesional: string | null;
 }
 
 export interface ResumenEjecucion {
@@ -91,10 +94,14 @@ export class RecordatoriosService {
       `SELECT t.id, to_char(t.fecha, 'YYYY-MM-DD') AS fecha,
               to_char(t.hora_inicio, 'HH24:MI') AS hora,
               ${INICIO} AS inicio, c.telegram_chat_id AS chat,
-              s.nombre AS servicio, n.nombre AS negocio, n.contacto
+              s.nombre AS servicio, n.nombre AS negocio, n.contacto,
+              CASE WHEN (SELECT count(*) FROM profesional otros
+                          WHERE otros.negocio_id = t.negocio_id AND otros.atiende) > 1
+                   THEN p.nombre_visible END AS profesional
          FROM turno t
          JOIN cliente c ON c.id = t.cliente_id
          JOIN servicio s ON s.id = t.servicio_id
+         JOIN profesional p ON p.id = t.profesional_id
          JOIN negocio n ON n.id = t.negocio_id
         WHERE t.estado = $4
           AND t.resultado IS NULL
@@ -154,6 +161,7 @@ export class RecordatoriosService {
   }
 
   private mensaje(turno: Pendiente, tipo: TipoRecordatorio): MensajeSaliente {
+    const servicio = `${turno.servicio}${conProfesional(turno.profesional)}`;
     const cuando = `el ${fechaLarga(turno.fecha)} a las ${turno.hora}`;
     if (tipo === TipoMensajeTurno.RECORDATORIO_24H) {
       const limite = restarMinutos(
@@ -161,14 +169,14 @@ export class RecordatoriosService {
         HORAS_LIMITE_CANCELACION * 60,
       );
       return {
-        texto: `Recordatorio: tenés turno de ${turno.servicio} en ${turno.negocio} ${cuando}. Si no podés ir, podés cancelarlo hasta las ${limite.hora} del ${fechaLarga(limite.fecha)}.`,
+        texto: `Recordatorio: tenés turno de ${servicio} en ${turno.negocio} ${cuando}. Si no podés ir, podés cancelarlo hasta las ${limite.hora} del ${fechaLarga(limite.fecha)}.`,
         botones: [[{ texto: 'Cancelar turno', dato: `rc:${turno.id}` }]],
       };
     }
     // RF-35: a 2 horas ya no se puede cancelar por el bot.
     const contacto = turno.contacto ? `: ${turno.contacto}` : '';
     return {
-      texto: `Recordatorio: hoy a las ${turno.hora} tenés turno de ${turno.servicio} en ${turno.negocio}. Si no podés ir, comunicate con el negocio${contacto}.`,
+      texto: `Recordatorio: hoy a las ${turno.hora} tenés turno de ${servicio} en ${turno.negocio}. Si no podés ir, comunicate con el negocio${contacto}.`,
     };
   }
 }

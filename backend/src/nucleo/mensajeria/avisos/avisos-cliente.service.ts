@@ -9,6 +9,10 @@ import {
 import { MensajeTurno } from '../../entities/mensaje-turno.entity';
 import { Pago } from '../../entities/pago.entity';
 import { Turno } from '../../entities/turno.entity';
+import {
+  conProfesional,
+  nombreSiHayVarios,
+} from '../../agenda/agenda-profesionales';
 import { TurnoService, type EventoTurno } from '../../turnos/turno.service';
 import { fechaLarga } from '../bot/bot-formato';
 import {
@@ -51,7 +55,12 @@ export class AvisosClienteService implements OnModuleInit {
   async avisar(evento: EventoTurno): Promise<void> {
     const turno = await this.dataSource.getRepository(Turno).findOne({
       where: { id: evento.turnoId },
-      relations: { cliente: true, servicio: true, negocio: true },
+      relations: {
+        cliente: true,
+        servicio: true,
+        negocio: true,
+        profesional: true,
+      },
     });
     if (!turno) return;
     const tipo = TIPO[evento.tipo];
@@ -96,7 +105,14 @@ export class AvisosClienteService implements OnModuleInit {
     turno: Turno,
     tipo: TipoMensajeTurno,
   ): Promise<MensajeSaliente> {
-    const detalle = `${turno.servicio.nombre} el ${fechaLarga(turno.fecha)} a las ${turno.horaInicio.slice(0, 5)}`;
+    const quien = conProfesional(
+      await nombreSiHayVarios(
+        this.dataSource.manager,
+        turno.negocioId,
+        turno.profesional,
+      ),
+    );
+    const detalle = `${turno.servicio.nombre}${quien} el ${fechaLarga(turno.fecha)} a las ${turno.horaInicio.slice(0, 5)}`;
     const negocio = turno.negocio.nombre;
     if (tipo === TipoMensajeTurno.CONFIRMACION) {
       return {

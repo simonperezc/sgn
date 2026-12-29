@@ -29,6 +29,8 @@ import { Servicio } from '../../src/nucleo/entities/servicio.entity';
 import { Turno } from '../../src/nucleo/entities/turno.entity';
 import { Usuario } from '../../src/nucleo/entities/usuario.entity';
 import { marcarComoProfesional } from '../../src/nucleo/profesionales/alta-profesional';
+import { inicioDelTurno } from '../../src/nucleo/mensajeria/avisos/avisos-cliente.service';
+import { RecordatoriosService } from '../../src/nucleo/mensajeria/recordatorios/recordatorios.service';
 import { OPCIONES_LIMITE } from '../../src/nucleo/reservas/limite-peticiones';
 import { sumarDias } from '../../src/nucleo/reservas/reserva-publica.service';
 import { CanalFalso, SECRETO_TELEGRAM } from '../utils/canal-falso';
@@ -92,7 +94,11 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
   }
 
   /** Reserva web sin elegir profesional ("Cualquiera"); un teléfono distinto cada vez. */
-  function reservar(horaInicio: string, metodoPago = MetodoPago.EFECTIVO) {
+  function reservar(
+    horaInicio: string,
+    metodoPago = MetodoPago.EFECTIVO,
+    extra: object = {},
+  ) {
     return api()
       .post(`${publica()}/reservas`)
       .send({
@@ -103,6 +109,7 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
         telefono: `0991${String(++secuencia).padStart(5, '0')}`,
         politicaId: politica.id,
         metodoPago,
+        ...extra,
       });
   }
 
@@ -124,6 +131,42 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
       ...extra,
     } as Turno);
   }
+
+  const chat = { id: Number(CHAT), type: 'private' };
+  const from = { id: Number(CHAT), is_bot: false, first_name: 'Ana' };
+  const alBot = (cuerpo: object) =>
+    api()
+      .post('/webhooks/telegram')
+      .set('X-Telegram-Bot-Api-Secret-Token', SECRETO_TELEGRAM)
+      .send({ update_id: ++secuencia + 5000, ...cuerpo })
+      .expect(200);
+  const escribir = (text: string) =>
+    alBot({ message: { message_id: 1, chat, from, text } });
+  const tocar = (data: string) =>
+    alBot({
+      callback_query: {
+        id: `toque-${secuencia}`,
+        from,
+        message: { message_id: 1, chat },
+        data,
+      },
+    });
+  const compartirContacto = (telefono: string) =>
+    alBot({
+      message: {
+        message_id: 1,
+        chat,
+        from,
+        contact: {
+          phone_number: telefono,
+          first_name: 'Ana',
+          user_id: Number(CHAT),
+        },
+      },
+    });
+  /** Datos de los botones del último mensaje del bot. */
+  const opciones = () =>
+    (canal.ultimo(CHAT).botones ?? []).flat().map((boton) => boton.dato);
 
   async function quienAtiende(respuesta: request.Response): Promise<string> {
     const { reservaId } = respuesta.body as { reservaId: string };
@@ -151,7 +194,8 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
 
   /** Un negocio con dos profesionales: Florencia (dueña) y Eva (empleada). */
   beforeEach(async () => {
-    await ds.query('TRUNCATE "usuario" CASCADE');
+    await ds.query('TRUNCATE "usuario", "conversacion_bot" CASCADE');
+    canal.vaciar();
     const [duena, empleada] = await ds.getRepository(Usuario).save([
       { idIAM: IAM_DUENA, nombre: 'Florencia', correo: 'f@x.com' },
       { idIAM: IAM_EVA, nombre: 'Eva', correo: 'eva@x.com' },
@@ -300,26 +344,9 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
     });
     expect((await horarios(sumarDias(FECHA, 1))).atiende).toBe(false);
 
-    const enviar = (cuerpo: object) =>
-      api()
-        .post('/webhooks/telegram')
-        .set('X-Telegram-Bot-Api-Secret-Token', SECRETO_TELEGRAM)
-        .send({ update_id: ++secuencia + 5000, ...cuerpo })
-        .expect(200);
-    const chat = { id: Number(CHAT), type: 'private' };
-    const from = { id: Number(CHAT), is_bot: false, first_name: 'Ana' };
-    await enviar({
-      message: { message_id: 1, chat, from, text: `/start ${negocio.id}` },
-    });
-    for (const data of ['menu:reservar', `srv:${consulta.id}`]) {
-      await enviar({
-        callback_query: {
-          id: data,
-          from,
-          message: { message_id: 1, chat },
-          data,
-        },
-      });
+    await escribir(`/start ${negocio.id}`);
+    for (const dato of ['menu:reservar', `srv:${consulta.id}`, 'prof:todos']) {
+      await tocar(dato);
     }
     const fechas = (canal.ultimo(CHAT).botones ?? []).flat();
     expect(fechas.map((boton) => boton.dato)).toEqual([`f:${FECHA}`]);
@@ -501,6 +528,209 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
       const sinProfesional = await reservaVencida(flor);
       await patch(`profesionales/${flor.id}`, { atiende: false }).expect(200);
       expect(await aprobar(sinProfesional)).toBe(EstadoTurno.CANCELADO);
+    });
+  });
+
+  describe('Elección del profesional (RF-104)', () => {
+    async function horariosDe(profesional: Profesional): Promise<string[]> {
+      const respuesta = await api()
+        .get(`${publica()}/disponibilidad`)
+        .query({
+          servicioId: consulta.id,
+          fecha: FECHA,
+          profesionalId: profesional.id,
+        })
+        .expect(200);
+      return (respuesta.body as { horarios: string[] }).horarios;
+    }
+    /** Llega por el bot hasta elegir el profesional. */
+    async function elegirEnElBot(profesional: Profesional) {
+      await escribir(`/start ${negocio.id}`);
+      await tocar('menu:reservar');
+      await tocar(`srv:${consulta.id}`);
+      await tocar(`prof:${profesional.id}`);
+    }
+
+    it('CP-S6-59: los datos públicos muestran el nombre visible, sin el correo ni el nombre de la cuenta', async () => {
+      await patch(`profesionales/${eva.id}`, {
+        nombreVisible: 'Dra. López',
+      }).expect(200);
+
+      const respuesta = await api().get(publica()).expect(200);
+
+      expect(respuesta.body).toMatchObject({
+        servicios: [
+          {
+            nombre: 'Consulta',
+            profesionales: [
+              { id: flor.id, nombre: 'Florencia' },
+              { id: eva.id, nombre: 'Dra. López' },
+            ],
+          },
+        ],
+      });
+      const texto = JSON.stringify(respuesta.body);
+      expect(texto).not.toContain('eva@x.com');
+      expect(texto).not.toContain('"Eva"');
+    });
+
+    it('CP-S6-75 (servidor): con un profesional elegido, ve solo sus horarios y el turno queda en su agenda', async () => {
+      await guardarTurno(eva, '10:00');
+
+      expect(await horariosDe(eva)).not.toContain('10:00');
+      expect(await horariosDe(flor)).toContain('10:00');
+      const ocupado = await reservar('10:00', undefined, {
+        profesionalId: eva.id,
+      }).expect(409);
+      expect((ocupado.body as { horarios: string[] }).horarios).not.toContain(
+        '10:00',
+      );
+
+      // Eva tiene más turnos que Florencia: igual se respeta la elección.
+      const reserva = await reservar('11:00', undefined, {
+        profesionalId: eva.id,
+      }).expect(201);
+      expect(reserva.body).toMatchObject({ profesional: 'Eva' });
+      expect(await quienAtiende(reserva)).toBe('Eva');
+    });
+
+    it('si el profesional elegido ya no atiende, la web lo informa y no reserva', async () => {
+      await patch(`profesionales/${eva.id}`, { atiende: false }).expect(200);
+
+      const respuesta = await reservar('10:00', undefined, {
+        profesionalId: eva.id,
+      }).expect(409);
+
+      expect(respuesta.body).toMatchObject({
+        motivo: 'PROFESIONAL_NO_DISPONIBLE',
+      });
+      await reservar('10:00', undefined, { profesionalId: 'x' }).expect(400);
+      expect(await ds.getRepository(Turno).count()).toBe(0);
+    });
+
+    it('CP-S6-78 (servidor): si un solo profesional realiza el servicio, el bot no pregunta y la web recibe uno solo', async () => {
+      await patch(`profesionales/${eva.id}`, { atiende: false }).expect(200);
+
+      await escribir(`/start ${negocio.id}`);
+      await tocar('menu:reservar');
+      await tocar(`srv:${consulta.id}`);
+
+      expect(canal.ultimo(CHAT).texto).toBe('¿Qué día te queda bien?');
+      const respuesta = await api().get(publica()).expect(200);
+      expect(respuesta.body).toMatchObject({
+        servicios: [{ profesionales: [{ nombre: 'Florencia' }] }],
+      });
+      // Con una sola persona no se la nombra en la confirmación.
+      const reserva = await reservar('10:00').expect(201);
+      expect(reserva.body).toMatchObject({ profesional: null });
+    });
+
+    it('CP-S6-79 (servidor): el bot ofrece los profesionales, muestra los horarios del elegido y la confirmación lo nombra', async () => {
+      await guardarTurno(eva, '10:00');
+
+      await escribir(`/start ${negocio.id}`);
+      await tocar('menu:reservar');
+      await tocar(`srv:${consulta.id}`);
+      expect(canal.ultimo(CHAT)).toMatchObject({
+        texto: '¿Con quién querés atenderte?',
+        botones: [
+          [{ texto: 'Cualquiera', dato: 'prof:todos' }],
+          [{ texto: 'Florencia', dato: `prof:${flor.id}` }],
+          [{ texto: 'Eva', dato: `prof:${eva.id}` }],
+        ],
+      });
+      await tocar(`prof:${eva.id}`);
+      await tocar(`f:${FECHA}`);
+      expect(opciones()).toContain('h:09:30');
+      expect(opciones()).not.toContain('h:10:00');
+      await tocar('h:09:30');
+      await tocar('cons:si');
+      await escribir('Ana Pérez');
+      await compartirContacto('+59899777888');
+      await tocar('pago:EF');
+      expect(canal.ultimo(CHAT).texto).toContain('• Profesional: Eva');
+      await tocar('conf:si');
+
+      expect(canal.ultimo(CHAT).texto).toContain('Consulta con Eva el');
+      expect(
+        await ds
+          .getRepository(Turno)
+          .findOneBy({ horaInicio: '09:30', profesionalId: eva.id }),
+      ).toMatchObject({ canal: Canal.TELEGRAM });
+    });
+
+    it('CP-S6-80: si el profesional elegido deja de atender, el bot avisa y vuelve a mostrar las opciones', async () => {
+      const bruno = await ds
+        .getRepository(Usuario)
+        .save({ idIAM: 'iam-bruno', nombre: 'Bruno', correo: 'b@x.com' });
+      await marcarComoProfesional(ds.manager, negocio.id, bruno);
+      await elegirEnElBot(eva);
+      await patch(`profesionales/${eva.id}`, { atiende: false }).expect(200);
+      canal.vaciar();
+
+      await tocar(`f:${FECHA}`);
+
+      expect(canal.de(CHAT).map((mensaje) => mensaje.texto)).toEqual([
+        'El profesional que elegiste ya no está disponible.',
+        '¿Con quién querés atenderte?',
+      ]);
+      expect(opciones()).toHaveLength(3);
+      expect(opciones()).not.toContain(`prof:${eva.id}`);
+    });
+
+    it('si deja de atender justo antes de confirmar, el bot no reserva y ofrece seguir con quien queda', async () => {
+      await elegirEnElBot(eva);
+      for (const dato of [`f:${FECHA}`, 'h:09:30', 'cons:si']) {
+        await tocar(dato);
+      }
+      await escribir('Ana Pérez');
+      await compartirContacto('+59899777888');
+      await tocar('pago:EF');
+      await patch(`profesionales/${eva.id}`, { atiende: false }).expect(200);
+      canal.vaciar();
+
+      await tocar('conf:si');
+
+      expect(canal.de(CHAT).map((mensaje) => mensaje.texto)).toEqual([
+        'El profesional que elegiste ya no está disponible.',
+        '¿Qué día te queda bien?',
+      ]);
+      expect(await ds.getRepository(Turno).count()).toBe(0);
+    });
+
+    it('los avisos y los recordatorios nombran al profesional solo si atiende más de una persona', async () => {
+      await ds
+        .getRepository(Cliente)
+        .update(cliente.id, { telegramChatId: CHAT });
+      const crear = (horaInicio: string) =>
+        api()
+          .post(`${base()}/turnos`)
+          .set('Authorization', como(IAM_DUENA))
+          .send({
+            clienteId: cliente.id,
+            servicioId: consulta.id,
+            profesionalId: flor.id,
+            fecha: FECHA,
+            horaInicio,
+          })
+          .expect(201);
+      const recordar = () =>
+        app
+          .get(RecordatoriosService)
+          .ejecutar(
+            new Date(inicioDelTurno(FECHA, '10:00').getTime() - 120 * 60_000),
+          );
+
+      await crear('10:00');
+      expect(canal.ultimo(CHAT).texto).toContain('Consulta con Florencia el');
+      await recordar();
+      expect(canal.ultimo(CHAT).texto).toContain(
+        'turno de Consulta con Florencia en',
+      );
+
+      await patch(`profesionales/${eva.id}`, { atiende: false }).expect(200);
+      await crear('11:00');
+      expect(canal.ultimo(CHAT).texto).toContain('Consulta el');
     });
   });
 

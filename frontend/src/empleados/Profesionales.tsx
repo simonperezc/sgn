@@ -189,7 +189,7 @@ export default function Profesionales({
                     Solo algunos
                   </label>
                   {!edicion.todosLosServicios && (
-                    <div className="opciones-servicio">
+                    <div className="servicios-elegidos">
                       {servicios.length === 0 && <p>Todavía no registraste servicios.</p>}
                       {servicios.map((servicio) => (
                         <label key={servicio.id} className="opcion-panel">
