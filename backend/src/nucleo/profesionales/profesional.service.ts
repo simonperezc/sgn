@@ -9,7 +9,13 @@ import { Empleado } from '../entities/empleado.entity';
 import { Negocio } from '../entities/negocio.entity';
 import { Profesional } from '../entities/profesional.entity';
 import { Servicio } from '../entities/servicio.entity';
-import type { ErrorCampo } from '../negocios/negocio.validacion';
+import {
+  normalizarHorario,
+  validarHorario,
+  type ErrorCampo,
+  type HorarioDisponible,
+} from '../negocios/negocio.validacion';
+import { porIncorporacion } from '../agenda/agenda-profesionales';
 import {
   esUuid,
   validarNombreVisible,
@@ -29,6 +35,8 @@ export interface ProfesionalVista {
   todosLosServicios: boolean;
   /** Servicios activos elegidos; vacío si realiza todos. */
   servicioIds: string[];
+  /** Horario propio (RF-103); nulo: sigue el del servicio o el del negocio. */
+  horario: HorarioDisponible | null;
 }
 
 function invalido(campos: ErrorCampo[]): BadRequestException {
@@ -92,6 +100,13 @@ export class ProfesionalService {
         ? validarSiNo('todosLosServicios', datos.todosLosServicios)
         : null,
       eligeAlgunos ? validarServicioIds(datos.servicioIds) : null,
+      'horario' in datos && datos.horario !== null
+        ? validarHorario(
+            datos.horario,
+            'horario',
+            'Definí al menos un día de atención del profesional',
+          )
+        : null,
     ].filter((error) => error !== null);
     if (errores.length > 0) {
       throw invalido(errores);
@@ -121,6 +136,13 @@ export class ProfesionalService {
         profesional.todosLosServicios = true;
         profesional.servicios = [];
       }
+      // Rige para las reservas nuevas: los turnos ya agendados no cambian (CP-S6-71).
+      if ('horario' in datos) {
+        profesional.horario =
+          datos.horario === null
+            ? null
+            : normalizarHorario(datos.horario as HorarioDisponible);
+      }
       return this.vista(negocio, await em.save(profesional));
     });
   }
@@ -143,12 +165,8 @@ export class ProfesionalService {
         ]),
       },
       relations: { usuario: true, servicios: true },
-      order: { creadoEn: 'ASC', id: 'ASC' },
     });
-    const esDueno = (p: Profesional) => p.usuarioId === negocio.propietarioId;
-    return profesionales.sort(
-      (a, b) => Number(esDueno(b)) - Number(esDueno(a)),
-    );
+    return porIncorporacion(negocio, profesionales);
   }
 
   private async serviciosElegidos(
@@ -184,6 +202,7 @@ export class ProfesionalService {
       servicioIds: profesional.servicios
         .filter((servicio) => servicio.activo)
         .map((servicio) => servicio.id),
+      horario: profesional.horario,
     };
   }
 }

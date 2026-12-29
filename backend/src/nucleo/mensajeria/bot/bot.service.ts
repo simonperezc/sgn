@@ -7,8 +7,13 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
-import type { HorarioDisponible } from '../../negocios/negocio.validacion';
-import { ahoraEnUruguay, diaDeLaSemana } from '../../agenda/disponibilidad';
+import {
+  atiendeEseDia,
+  horarioDelDia,
+  profesionalesDelServicio,
+  serviciosOfrecidos,
+} from '../../agenda/agenda-profesionales';
+import { ahoraEnUruguay } from '../../agenda/disponibilidad';
 import { turnosQueOcupan } from '../../agenda/vigencia';
 import { normalizarTelefono } from '../../clientes/telefono';
 import { Cliente } from '../../entities/cliente.entity';
@@ -476,15 +481,15 @@ export class BotService implements OnModuleInit {
 
   // --- Reserva (CU 9, pasos 2 a 9) -------------------------------------
 
-  /** CP-S5-22: lista los servicios activos del negocio. */
+  /** CP-S5-22: lista los servicios que ofrece el negocio. */
   private async empezarReserva(
     c: ConversacionBot,
     negocio: Negocio,
   ): Promise<Respuesta> {
-    const servicios = await this.dataSource.getRepository(Servicio).find({
-      where: { negocioId: negocio.id, activo: true },
-      order: { nombre: 'ASC' },
-    });
+    const servicios = await serviciosOfrecidos(
+      this.dataSource.manager,
+      negocio.id,
+    );
     if (servicios.length === 0) {
       this.reiniciar(c);
       return [
@@ -526,18 +531,33 @@ export class BotService implements OnModuleInit {
   }
 
   /**
-   * Próximos días en que el negocio atiende, de a 6 (mismo horizonte que la
+   * Próximos días en que alguien atiende el servicio, de a 6 (mismo horizonte que la
    * web). Un día lleno se informa al elegirlo (CP-S5-35).
    */
-  private listaFechas(c: ConversacionBot, negocio: Negocio): Respuesta {
-    const horario = (negocio.horarioDisponible ?? {}) as HorarioDisponible;
+  private async listaFechas(
+    c: ConversacionBot,
+    negocio: Negocio,
+  ): Promise<Respuesta> {
+    const servicio = await this.servicio(negocio, c.datos.servicioId);
+    const profesionales = servicio
+      ? await profesionalesDelServicio(
+          this.dataSource.manager,
+          negocio,
+          servicio.id,
+        )
+      : [];
+    const atienden = (fecha: string) =>
+      servicio !== null &&
+      profesionales.some((profesional) =>
+        atiendeEseDia(horarioDelDia(negocio, servicio, profesional, fecha)),
+      );
     const hoy = ahoraEnUruguay().fecha;
     const limite = sumarDias(hoy, HORIZONTE_DIAS);
     const desde = c.datos.desde && c.datos.desde > hoy ? c.datos.desde : hoy;
     const fechas: string[] = [];
     let siguiente: string | null = null;
     for (let fecha = desde; fecha <= limite; fecha = sumarDias(fecha, 1)) {
-      if ((horario[diaDeLaSemana(fecha)] ?? []).length === 0) continue;
+      if (!atienden(fecha)) continue;
       if (fechas.length === FECHAS_POR_PAGINA) {
         siguiente = fecha;
         break;
@@ -567,7 +587,10 @@ export class BotService implements OnModuleInit {
     fecha: string,
   ): Promise<Respuesta> {
     if (!FECHA.test(fecha)) {
-      return [{ texto: TEXTO.noVigente }, ...this.listaFechas(c, negocio)];
+      return [
+        { texto: TEXTO.noVigente },
+        ...(await this.listaFechas(c, negocio)),
+      ];
     }
     c.datos = { ...c.datos, fecha };
     c.paso = 'HORARIO';
@@ -587,7 +610,7 @@ export class BotService implements OnModuleInit {
         {
           texto: `${aviso ? `${aviso} ` : ''}No quedan horarios disponibles el ${fechaLarga(c.datos.fecha)}. Elegí otro día.`,
         },
-        ...this.listaFechas(c, negocio),
+        ...(await this.listaFechas(c, negocio)),
       ];
     }
     const botones: Boton[][] = [];

@@ -6,6 +6,8 @@ import {
   OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import type { Franja } from '../negocios/negocio.validacion';
+import { TipoHorario } from './enums';
 import { Negocio } from './negocio.entity';
 import { Turno } from './turno.entity';
 
@@ -27,6 +29,20 @@ export class Servicio {
   /** Falso cuando se eliminó: deja de ofrecerse, pero el historial lo conserva. */
   @Column({ default: true })
   activo: boolean;
+
+  /** Horario propio del servicio (RF-103). */
+  @Column({
+    name: 'tipo_horario',
+    type: 'enum',
+    enum: TipoHorario,
+    enumName: 'tipo_horario',
+    default: TipoHorario.NEGOCIO,
+  })
+  tipoHorario: TipoHorario;
+
+  /** Franjas por día de la semana o por fecha "AAAA-MM-DD"; nulo: el del negocio. */
+  @Column({ type: 'jsonb', nullable: true })
+  horario: Record<string, Franja[]> | null;
 
   @Column({ name: 'negocio_id', type: 'uuid' })
   negocioId: string;

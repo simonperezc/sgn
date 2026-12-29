@@ -10,6 +10,7 @@ import { textoCifrado } from '../../config/cifrado';
 import { Canal, EstadoTurno, ResultadoTurno } from './enums';
 import { Negocio } from './negocio.entity';
 import { Cliente } from './cliente.entity';
+import { Profesional } from './profesional.entity';
 import { Servicio } from './servicio.entity';
 
 @Entity('turno')
@@ -106,6 +107,14 @@ export class Turno {
   })
   @JoinColumn({ name: 'servicio_id' })
   servicio: Servicio;
+
+  /** Quién lo atiende (RF-102). */
+  @Column({ name: 'profesional_id', type: 'uuid' })
+  profesionalId: string;
+
+  @ManyToOne(() => Profesional, { nullable: false, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'profesional_id' })
+  profesional: Profesional;
 
   /**
    * El negocio cambió la fecha, la hora o el servicio: el cliente puede

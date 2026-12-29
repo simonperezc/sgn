@@ -45,16 +45,51 @@ export function validarNombre(valor: unknown): ErrorCampo | null {
   return null;
 }
 
+/** Franjas de un día o de una fecha; devuelve el mensaje de error o nulo. */
+export function errorEnFranjas(etiqueta: string, franjas: unknown) {
+  if (!Array.isArray(franjas)) {
+    return `El horario del ${etiqueta} no es válido`;
+  }
+  const validas: Franja[] = [];
+  for (const franja of franjas as unknown[]) {
+    const { inicio, fin } = (franja ?? {}) as Record<string, unknown>;
+    if (
+      typeof inicio !== 'string' ||
+      typeof fin !== 'string' ||
+      !HORA.test(inicio) ||
+      !HORA.test(fin)
+    ) {
+      return `Revisá las horas del ${etiqueta}: usá el formato HH:MM`;
+    }
+    if (fin <= inicio) {
+      return `La hora de fin debe ser posterior a la de inicio (${etiqueta})`;
+    }
+    validas.push({ inicio, fin });
+  }
+  validas.sort((a, b) => a.inicio.localeCompare(b.inicio));
+  return validas.some((f, i) => i > 0 && f.inicio < validas[i - 1].fin)
+    ? `Las franjas del ${etiqueta} se superponen`
+    : null;
+}
+
+/** Franjas ordenadas por hora de inicio, sin otros campos. */
+export function normalizarFranjas(franjas: Franja[]): Franja[] {
+  return [...franjas]
+    .sort((a, b) => a.inicio.localeCompare(b.inicio))
+    .map(({ inicio, fin }) => ({ inicio, fin }));
+}
+
 /**
  * El horario es obligatorio (RF-17). Cada franja debe terminar después de
  * empezar (CP-S3-07) y las franjas de un mismo día no pueden superponerse.
  */
-export function validarHorario(valor: unknown): ErrorCampo | null {
-  const error = (mensaje: string): ErrorCampo => ({
-    campo: 'horarioDisponible',
-    mensaje,
-  });
-  const faltante = error('Definí el horario disponible del negocio');
+export function validarHorario(
+  valor: unknown,
+  campo = 'horarioDisponible',
+  siFalta = 'Definí el horario disponible del negocio',
+): ErrorCampo | null {
+  const error = (mensaje: string): ErrorCampo => ({ campo, mensaje });
+  const faltante = error(siFalta);
 
   if (typeof valor !== 'object' || valor === null || Array.isArray(valor)) {
     return faltante;
@@ -65,36 +100,11 @@ export function validarHorario(valor: unknown): ErrorCampo | null {
     if (!(DIAS_SEMANA as readonly string[]).includes(dia)) {
       return error(`El día "${dia}" no es válido`);
     }
-    if (!Array.isArray(franjas)) {
-      return error(`El horario del ${dia} no es válido`);
+    const mensaje = errorEnFranjas(dia, franjas);
+    if (mensaje) {
+      return error(mensaje);
     }
-
-    const validas: Franja[] = [];
-    for (const franja of franjas as unknown[]) {
-      const { inicio, fin } = (franja ?? {}) as Record<string, unknown>;
-      if (
-        typeof inicio !== 'string' ||
-        typeof fin !== 'string' ||
-        !HORA.test(inicio) ||
-        !HORA.test(fin)
-      ) {
-        return error(`Revisá las horas del ${dia}: usá el formato HH:MM`);
-      }
-      if (fin <= inicio) {
-        return error(
-          `La hora de fin debe ser posterior a la de inicio (${dia})`,
-        );
-      }
-      validas.push({ inicio, fin });
-    }
-
-    validas.sort((a, b) => a.inicio.localeCompare(b.inicio));
-    for (let i = 1; i < validas.length; i++) {
-      if (validas[i].inicio < validas[i - 1].fin) {
-        return error(`Las franjas del ${dia} se superponen`);
-      }
-    }
-    hayFranjas ||= validas.length > 0;
+    hayFranjas ||= (franjas as unknown[]).length > 0;
   }
 
   return hayFranjas ? null : faltante;
@@ -134,9 +144,7 @@ export function normalizarHorario(valor: HorarioDisponible): HorarioDisponible {
   for (const dia of DIAS_SEMANA) {
     const franjas = valor[dia];
     if (franjas?.length) {
-      resultado[dia] = [...franjas]
-        .sort((a, b) => a.inicio.localeCompare(b.inicio))
-        .map(({ inicio, fin }) => ({ inicio, fin }));
+      resultado[dia] = normalizarFranjas(franjas);
     }
   }
   return resultado;

@@ -26,6 +26,8 @@ export interface Turno {
   } | null
   cliente: ClienteResumen
   servicio: { id: string; nombre: string; duracionMin: number }
+  /** Quién lo atiende (RF-102). */
+  profesional: { id: string; nombre: string }
   /** Cierre (CU 22): nulo hasta que se cierra. */
   resultado: ResultadoTurno | null
   notaCierre: string | null

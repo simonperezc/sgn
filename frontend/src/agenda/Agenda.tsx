@@ -164,6 +164,7 @@ export default function Agenda({
                   <span className="etiqueta"> · Reserva por Telegram</span>
                 )}
                 {cancelado && <span className="etiqueta"> Cancelado</span>}
+                <span className="detalle-turno">Atiende: {turno.profesional.nombre}</span>
                 <span className="detalle-turno">Pago: {estadoDePago(turno)}</span>
                 {avisoAlCliente(turno) && (
                   <span className="detalle-turno">Aviso al cliente: {avisoAlCliente(turno)}</span>

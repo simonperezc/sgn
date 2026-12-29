@@ -3,7 +3,9 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
 import { Empleado } from '../../src/nucleo/entities/empleado.entity';
-import { Plantilla } from '../../src/nucleo/entities/enums';
+import { Cliente } from '../../src/nucleo/entities/cliente.entity';
+import { Turno } from '../../src/nucleo/entities/turno.entity';
+import { Canal, EstadoTurno, Plantilla } from '../../src/nucleo/entities/enums';
 import { Profesional } from '../../src/nucleo/entities/profesional.entity';
 import { Servicio } from '../../src/nucleo/entities/servicio.entity';
 import { Usuario } from '../../src/nucleo/entities/usuario.entity';
@@ -78,7 +80,7 @@ describe('Profesionales del negocio (CU 24, RF-101)', () => {
   }
 
   beforeAll(async () => {
-    ds = await prepararBaseDePrueba();
+    ds = await prepararBaseDePrueba({ duenoAtiende: false });
     await ds.getRepository(Usuario).save([
       { idIAM: IAM_DUENA, nombre: 'Florencia', correo: 'flor@ejemplo.com' },
       { idIAM: IAM_BRUNO, nombre: 'Bruno', correo: 'bruno@ejemplo.com' },
@@ -119,6 +121,7 @@ describe('Profesionales del negocio (CU 24, RF-101)', () => {
       atiende: true,
       todosLosServicios: true,
       servicioIds: [],
+      horario: null,
     });
   });
 
@@ -210,7 +213,23 @@ describe('Profesionales del negocio (CU 24, RF-101)', () => {
     expect((await eva()).nombreVisible).toBe('Eva');
   });
 
-  it('CP-S6-61 (profesionales): la migración marca al dueño y deja sin marcar a los empleados existentes', async () => {
+  it('CP-S6-61: la migración asigna los turnos existentes al dueño y deja sin marcar a los empleados', async () => {
+    // Un turno de otra persona: al volver atrás se pierde quién atendía.
+    const { id: evaId } = await eva();
+    const cliente = await ds
+      .getRepository(Cliente)
+      .save({ nombre: 'Ana', telefono: '+59899123456', negocioId });
+    const turno = await ds.getRepository(Turno).save({
+      negocioId,
+      clienteId: cliente.id,
+      servicioId: consulta.id,
+      profesionalId: evaId,
+      fecha: '2027-03-01',
+      horaInicio: '10:00',
+      horaFin: '10:30',
+      estado: EstadoTurno.CONFIRMADO,
+      canal: Canal.MANUAL,
+    });
     const existeTabla = async () =>
       (
         await ds.query<{ tabla: string | null }[]>(
@@ -233,6 +252,11 @@ describe('Profesionales del negocio (CU 24, RF-101)', () => {
       { nombre: 'Florencia', esDueno: true, atiende: true },
       { nombre: 'Eva', esDueno: false, atiende: false },
     ]);
+    const migrado = await ds.getRepository(Turno).findOneOrFail({
+      where: { id: turno.id },
+      relations: { profesional: { usuario: true } },
+    });
+    expect(migrado.profesional.usuario.nombre).toBe('Florencia');
   });
 
   it('el dueño cambia el nombre visible sin tocar el de la cuenta', async () => {
