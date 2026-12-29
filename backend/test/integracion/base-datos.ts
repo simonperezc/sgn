@@ -11,6 +11,8 @@ import { AusenciaProfesional } from '../../src/nucleo/entities/ausencia-profesio
 import { CierreNegocio } from '../../src/nucleo/entities/cierre-negocio.entity';
 import { Profesional } from '../../src/nucleo/entities/profesional.entity';
 import { AntecedenteClinico } from '../../src/modulos/odontologia/entities/antecedente-clinico.entity';
+import { PagoPresupuesto } from '../../src/modulos/odontologia/entities/pago-presupuesto.entity';
+import { Presupuesto } from '../../src/modulos/odontologia/entities/presupuesto.entity';
 import { SesionTratamiento } from '../../src/modulos/odontologia/entities/sesion-tratamiento.entity';
 import { Tratamiento } from '../../src/modulos/odontologia/entities/tratamiento.entity';
 import { DuenoAtiende } from '../utils/dueno-atiende';
@@ -81,6 +83,8 @@ export async function prepararBaseDePrueba({
       AntecedenteClinico,
       Tratamiento,
       SesionTratamiento,
+      Presupuesto,
+      PagoPresupuesto,
     ],
     subscribers: duenoAtiende ? [DuenoAtiende] : [],
     migrations: [join(__dirname, '../../src/migrations/*.ts')],

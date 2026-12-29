@@ -66,6 +66,10 @@ export enum OrigenMovimiento {
   PAGO_TURNO = 'PAGO_TURNO',
   /** RF-100: gasto por la devolución del pago de un turno cancelado. */
   DEVOLUCION = 'DEVOLUCION',
+  /** Pago parcial de un presupuesto, registrado por un módulo de rubro. */
+  PAGO_PRESUPUESTO = 'PAGO_PRESUPUESTO',
+  /** Gasto que compensa un pago de presupuesto cargado por error. */
+  ANULACION_PAGO = 'ANULACION_PAGO',
 }
 
 /** Período de una meta financiera y de las consultas de finanzas (RF-47). */

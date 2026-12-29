@@ -146,3 +146,58 @@ export function operacionesDeTratamiento(idToken: string, negocioId: string, id:
     agendar: (datos: Partial<DatosTurno>) => enviar<Turno>(`${base}/turnos`, 'POST', datos),
   }
 }
+
+export type EstadoPresupuesto = 'PENDIENTE' | 'ACEPTADO' | 'RECHAZADO'
+
+export const NOMBRE_ESTADO_PRESUPUESTO: Record<EstadoPresupuesto, string> = {
+  PENDIENTE: 'Pendiente',
+  ACEPTADO: 'Aceptado',
+  RECHAZADO: 'Rechazado',
+}
+
+export interface PagoPresupuesto {
+  id: string
+  monto: string
+  fecha: string
+  anulado: boolean
+}
+
+export interface Presupuesto {
+  montoTotal: string
+  estado: EstadoPresupuesto
+  fecha: string
+  saldoPendiente: string
+  pagos: PagoPresupuesto[]
+}
+
+/** Un tratamiento con su presupuesto, si tiene (CU 15). */
+export interface PresupuestoResumen {
+  tratamiento: { id: string; nombre: string; cancelado: boolean }
+  paciente: Paciente
+  presupuesto: Presupuesto | null
+}
+
+export interface PresupuestoDeTratamiento extends PresupuestoResumen {
+  /** Ya cobrado por los turnos vinculados; no se descuenta del saldo. */
+  cobradoEnTurnos: string
+}
+
+export function listarPresupuestos(idToken: string, negocioId: string) {
+  return pedir<PresupuestoResumen[]>(`${modulo(negocioId)}/presupuestos`, idToken)
+}
+
+/** Operaciones sobre el presupuesto de un tratamiento (RF-61 a RF-63). */
+export function operacionesDePresupuesto(idToken: string, negocioId: string, id: string) {
+  const base = `${modulo(negocioId)}/tratamientos/${id}/presupuesto`
+  const enviar = (url: string, method: string, datos: object = {}) =>
+    pedir<PresupuestoDeTratamiento>(url, idToken, { method, body: JSON.stringify(datos) })
+  return {
+    obtener: () => pedir<PresupuestoDeTratamiento>(base, idToken),
+    crear: (montoTotal: number | null) => enviar(base, 'POST', { montoTotal }),
+    cambiarMonto: (montoTotal: number | null) => enviar(base, 'PATCH', { montoTotal }),
+    responder: (estado: 'ACEPTADO' | 'RECHAZADO') =>
+      enviar(`${base}/respuesta`, 'POST', { estado }),
+    pagar: (monto: number | null) => enviar(`${base}/pagos`, 'POST', { monto }),
+    anularPago: (pagoId: string) => enviar(`${base}/pagos/${pagoId}/anular`, 'POST'),
+  }
+}

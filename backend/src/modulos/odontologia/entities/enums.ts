@@ -13,3 +13,10 @@ export enum EstadoTratamiento {
   FINALIZADO = 'FINALIZADO',
   CANCELADO = 'CANCELADO',
 }
+
+/** Estado de un presupuesto (RF-62). */
+export enum EstadoPresupuesto {
+  PENDIENTE = 'PENDIENTE',
+  ACEPTADO = 'ACEPTADO',
+  RECHAZADO = 'RECHAZADO',
+}

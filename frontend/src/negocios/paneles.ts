@@ -21,6 +21,7 @@ export const PANELES_DISPONIBLES = new Set([
   'finanzas',
   'empleados',
   'tratamientos',
+  'presupuestos',
 ])
 
 /** El usuario puede usar el panel en este negocio (RF-55). */

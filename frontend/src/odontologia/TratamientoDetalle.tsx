@@ -11,6 +11,7 @@ import { SesionVencidaError } from '../auth/api'
 import { listarServicios, OperacionRechazadaError, type Servicio } from '../negocios/api'
 import { NOMBRE_ESTADO, operacionesDeTratamiento, type Sesion, type Tratamiento } from './api'
 import { leerErrores } from './errores'
+import PresupuestoDelTratamiento from './PresupuestoDelTratamiento'
 import TratamientoForm from './TratamientoForm'
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
   onSesionVencida: () => void
   /** Dar turnos necesita el panel de agenda. */
   puedeAgendar: boolean
+  /** Tiene el panel de presupuestos (CU 15). */
+  verPresupuesto: boolean
 }
 
 type Modo = 'agendar' | 'vincular' | 'editar' | 'cancelar' | null
@@ -37,6 +40,7 @@ export default function TratamientoDetalle({
   negocioId,
   onSesionVencida,
   puedeAgendar,
+  verPresupuesto,
 }: Props) {
   const { tratamientoId = '' } = useParams()
   const api = useMemo(
@@ -268,6 +272,17 @@ export default function TratamientoDetalle({
           </button>
           <button onClick={() => setModo(null)}>No</button>
         </p>
+      )}
+
+      {verPresupuesto && (
+        <PresupuestoDelTratamiento
+          key={tratamiento.id}
+          idToken={idToken}
+          negocioId={negocioId}
+          tratamientoId={tratamiento.id}
+          onCambio={() => void intentar(async () => setTratamiento(await api.obtener()))}
+          onSesionVencida={onSesionVencida}
+        />
       )}
     </section>
   )

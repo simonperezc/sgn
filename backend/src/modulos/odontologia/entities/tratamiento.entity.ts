@@ -7,9 +7,11 @@ import {
   JoinColumn,
   ManyToOne,
   OneToMany,
+  OneToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { Cliente } from '../../../nucleo/entities/cliente.entity';
+import { Presupuesto } from './presupuesto.entity';
 import { SesionTratamiento } from './sesion-tratamiento.entity';
 
 /** Tratamiento de varias sesiones de un paciente (CU 14, RF-58). */
@@ -39,6 +41,10 @@ export class Tratamiento {
 
   @OneToMany(() => SesionTratamiento, (sesion) => sesion.tratamiento)
   sesiones: SesionTratamiento[];
+
+  /** Nulo si todavía no se presupuestó (CU 15). */
+  @OneToOne(() => Presupuesto, (presupuesto) => presupuesto.tratamiento)
+  presupuesto: Presupuesto | null;
 
   @CreateDateColumn({ name: 'creado_en', type: 'timestamptz' })
   creadoEn: Date;

@@ -4,6 +4,21 @@ import { cabeceras, errorDe } from '../negocios/api'
 export type Periodo = 'SEMANAL' | 'MENSUAL' | 'ANUAL'
 export type TipoMovimiento = 'INGRESO' | 'GASTO'
 
+export type OrigenMovimiento =
+  | 'MANUAL'
+  | 'PAGO_TURNO'
+  | 'DEVOLUCION'
+  | 'PAGO_PRESUPUESTO'
+  | 'ANULACION_PAGO'
+
+/** De dónde viene un movimiento que se registró solo. */
+export const NOMBRE_ORIGEN: Record<Exclude<OrigenMovimiento, 'MANUAL'>, string> = {
+  PAGO_TURNO: 'Pago de un turno',
+  DEVOLUCION: 'Devolución de un turno',
+  PAGO_PRESUPUESTO: 'Pago de un presupuesto',
+  ANULACION_PAGO: 'Anulación de un pago',
+}
+
 export interface Movimiento {
   id: string
   tipo: TipoMovimiento
@@ -11,7 +26,7 @@ export interface Movimiento {
   monto: string
   concepto: string
   fecha: string
-  origen: 'MANUAL' | 'PAGO_TURNO' | 'DEVOLUCION'
+  origen: OrigenMovimiento
   /** Los ingresos de pagos de turnos no se editan ni se eliminan. */
   editable: boolean
 }

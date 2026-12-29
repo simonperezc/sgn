@@ -34,6 +34,8 @@ export interface Turno {
   fechaCierre: string | null
   /** RF-98: último aviso al cliente por un alta, cambio o cancelación del negocio. */
   avisoCliente: 'PENDIENTE' | 'ENVIADO' | 'FALLIDO' | 'SIN_CANAL' | null
+  /** Se cobra con el presupuesto de su tratamiento: no se le registra un cobro propio. */
+  cobroAparte: boolean
 }
 
 const TEXTO_AVISO: Record<NonNullable<Turno['avisoCliente']>, string> = {
@@ -252,6 +254,7 @@ export function yaEmpezo(turno: Turno, ahora = new Date()): boolean {
 export function esCobrable(turno: Turno): boolean {
   return (
     turno.estado === 'CONFIRMADO' &&
+    !turno.cobroAparte &&
     turno.resultado !== 'NO_ASISTIO' &&
     (turno.pago === null || (turno.pago.metodo === 'EFECTIVO' && turno.pago.estado === 'PENDIENTE'))
   )
