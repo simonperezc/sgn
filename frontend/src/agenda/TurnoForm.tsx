@@ -11,6 +11,7 @@ import {
   guardarTurno,
   type ClienteResumen,
   type DatosTurno,
+  type ProfesionalesAgenda,
   type Turno,
 } from './api'
 
@@ -18,6 +19,9 @@ interface Props {
   idToken: string
   negocioId: string
   servicios: Servicio[]
+  equipo: ProfesionalesAgenda
+  /** Profesional del filtro de la agenda, si hay uno elegido. */
+  profesionalInicial: string
   /** Si viene, se edita ese turno; si no, es un turno nuevo. */
   turno?: Turno
   fechaInicial: string
@@ -38,6 +42,8 @@ export default function TurnoForm({
   idToken,
   negocioId,
   servicios,
+  equipo,
+  profesionalInicial,
   turno,
   fechaInicial,
   onGuardado,
@@ -50,9 +56,21 @@ export default function TurnoForm({
   const [servicioId, setServicioId] = useState(turno?.servicio.id ?? '')
   const [fecha, setFecha] = useState(turno?.fecha ?? fechaInicial)
   const [hora, setHora] = useState(turno?.horaInicio ?? '')
+  const [profesionalId, setProfesionalId] = useState(profesionalInicial)
   const [errores, setErrores] = useState<Errores>({})
   const [sugerencias, setSugerencias] = useState<string[]>([])
   const [enviando, setEnviando] = useState(false)
+
+  const realiza = (profesional: ProfesionalesAgenda['profesionales'][number], id: string) =>
+    profesional.servicioIds === null || profesional.servicioIds.includes(id)
+  // El empleado que atiende agenda a su nombre: solo los servicios que realiza.
+  const elegibles = equipo.agendaPropia
+    ? servicios.filter((s) => equipo.profesionales.some((p) => realiza(p, s.id)))
+    : servicios
+  const posibles = equipo.profesionales.filter((p) => servicioId && realiza(p, servicioId))
+  const eligeProfesional = !turno && !equipo.agendaPropia && posibles.length > 1
+  // Si el elegido no realiza el servicio, vuelve a "Cualquiera".
+  const elegido = posibles.some((p) => p.id === profesionalId) ? profesionalId : ''
 
   function mostrarError(error: unknown) {
     setSugerencias([])
@@ -92,6 +110,9 @@ export default function TurnoForm({
       servicioId: servicioId || null,
       fecha,
       horaInicio: hora,
+    }
+    if (eligeProfesional && elegido) {
+      datos.profesionalId = elegido
     }
     if (busqueda.estado === 'encontrado') {
       datos.clienteId = busqueda.cliente.id
@@ -164,17 +185,33 @@ export default function TurnoForm({
         Servicio *
         <select value={servicioId} onChange={(e) => setServicioId(e.target.value)}>
           <option value="">Elegí un servicio</option>
-          {servicios.map((servicio) => (
+          {elegibles.map((servicio) => (
             <option key={servicio.id} value={servicio.id}>
               {servicio.nombre} ({servicio.duracionMin} min)
             </option>
           ))}
-          {turno && !servicios.some((s) => s.id === turno.servicio.id) && (
+          {turno && !elegibles.some((s) => s.id === turno.servicio.id) && (
             <option value={turno.servicio.id}>{turno.servicio.nombre}</option>
           )}
         </select>
         {errores.servicioId && <span role="alert" className="error">{errores.servicioId}</span>}
       </label>
+      {eligeProfesional && (
+        <label>
+          Profesional
+          <select value={elegido} onChange={(e) => setProfesionalId(e.target.value)}>
+            <option value="">Cualquiera (el que tenga menos turnos ese día)</option>
+            {posibles.map((profesional) => (
+              <option key={profesional.id} value={profesional.id}>
+                {profesional.nombre}
+              </option>
+            ))}
+          </select>
+          {errores.profesionalId && (
+            <span role="alert" className="error">{errores.profesionalId}</span>
+          )}
+        </label>
+      )}
       <label>
         Fecha *
         <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />

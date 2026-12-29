@@ -12,6 +12,7 @@ export interface Notificacion {
     horaInicio: string
     cliente: string
     servicio: string
+    profesional: string
   }
 }
 

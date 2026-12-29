@@ -13,6 +13,7 @@ import { Repository } from 'typeorm';
 import type { RequestConIdentidad } from '../../auth/cognito-auth.guard';
 import { Negocio } from '../entities/negocio.entity';
 import { Empleado } from '../entities/empleado.entity';
+import { Profesional } from '../entities/profesional.entity';
 import { Plantilla } from '../entities/enums';
 import { panelesDeEmpleado, panelesPorPlantilla } from './paneles';
 
@@ -21,6 +22,12 @@ export interface AccesoNegocio {
   rol: 'DUENO' | 'EMPLEADO';
   /** Paneles que puede usar: todos los de la plantilla si es el dueño. */
   paneles: string[];
+  /**
+   * Empleado que atiende turnos: id de su profesional, porque solo ve y
+   * gestiona su agenda (RF-105). Sin definir para el dueño y para los
+   * empleados que no atienden, que ven todas.
+   */
+  agendaPropia?: string;
 }
 
 export type RequestConNegocio = RequestConIdentidad & {
@@ -54,6 +61,8 @@ export class NegocioAccesoGuard implements CanActivate {
     private readonly negocios: Repository<Negocio>,
     @InjectRepository(Empleado)
     private readonly empleados: Repository<Empleado>,
+    @InjectRepository(Profesional)
+    private readonly profesionales: Repository<Profesional>,
     private readonly reflector: Reflector,
   ) {}
 
@@ -110,8 +119,17 @@ export class NegocioAccesoGuard implements CanActivate {
       throw new ForbiddenException('No tenés permiso para este panel');
     }
 
+    const profesional = await this.profesionales.findOneBy({
+      negocioId: negocio.id,
+      usuarioId: empleado.usuarioId,
+      atiende: true,
+    });
     request.negocio = negocio;
-    request.acceso = { rol: 'EMPLEADO', paneles };
+    request.acceso = {
+      rol: 'EMPLEADO',
+      paneles,
+      agendaPropia: profesional?.id,
+    };
     return true;
   }
 }

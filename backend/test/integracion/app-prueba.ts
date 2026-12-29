@@ -16,6 +16,7 @@ import { ClienteService } from '../../src/nucleo/cliente.service';
 import { FichaClienteService } from '../../src/nucleo/clientes/ficha-cliente.service';
 import { Cliente } from '../../src/nucleo/entities/cliente.entity';
 import { Empleado } from '../../src/nucleo/entities/empleado.entity';
+import { Profesional } from '../../src/nucleo/entities/profesional.entity';
 import { EmpleadoController } from '../../src/nucleo/empleados/empleado.controller';
 import { EmpleadoService } from '../../src/nucleo/empleados/empleado.service';
 import { ProfesionalController } from '../../src/nucleo/profesionales/profesional.controller';
@@ -133,6 +134,7 @@ export async function crearAppDePrueba(
         Usuario,
         Cliente,
         Empleado,
+        Profesional,
         PoliticaPrivacidad,
         ConsentimientoInformado,
       ].map((entidad) => ({

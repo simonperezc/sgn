@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Logger,
@@ -32,6 +33,8 @@ import {
   agendasDelDia,
   asignarProfesional,
   type MotivoSinLugar,
+  enLaAgendaDe,
+  porIncorporacion,
   profesionalesDelServicio,
   sugerirEntreAgendas,
 } from '../agenda/agenda-profesionales';
@@ -75,6 +78,18 @@ export interface TurnoVista {
    * enviado, fallido o sin Telegram vinculado; nulo si no hubo aviso.
    */
   avisoCliente: EstadoMensajeTurno | null;
+}
+
+/** Profesionales para el filtro de la agenda y el alta de turnos (RF-105). */
+export interface ProfesionalesAgenda {
+  /** Verdadero si quien consulta solo ve su agenda. */
+  agendaPropia: boolean;
+  /** `servicioIds` nulo: realiza todos los servicios. */
+  profesionales: {
+    id: string;
+    nombre: string;
+    servicioIds: string[] | null;
+  }[];
 }
 
 /** Algo que hizo el negocio con un turno y que se le avisa al cliente. */
@@ -154,6 +169,12 @@ function validarServicioId(valor: unknown): ErrorCampo | null {
   return typeof valor === 'string' && UUID.test(valor)
     ? null
     : { campo: 'servicioId', mensaje: 'Elegí el servicio del turno' };
+}
+
+function validarProfesionalId(valor: unknown): ErrorCampo | null {
+  return typeof valor === 'string' && UUID.test(valor)
+    ? null
+    : { campo: 'profesionalId', mensaje: 'Elegí un profesional válido' };
 }
 
 function validarNota(valor: unknown): ErrorCampo | null {
@@ -261,10 +282,51 @@ export class TurnoService {
     return new Map(mensajes.map((m) => [m.turnoId, m.estado]));
   }
 
-  /** Agenda de un día del negocio, incluidos los cancelados. */
-  async listar(negocioId: string, fecha: unknown): Promise<TurnoVista[]> {
-    exigirValidos([validarFecha(fecha)]);
-    const delDia = { negocioId, fecha: fecha as string };
+  /** Quiénes atienden turnos; con `soloDe`, solo ese profesional (RF-105). */
+  async profesionales(
+    negocio: Negocio,
+    soloDe?: string,
+  ): Promise<ProfesionalesAgenda> {
+    const profesionales = await this.dataSource
+      .getRepository(Profesional)
+      .find({
+        where: {
+          negocioId: negocio.id,
+          atiende: true,
+          ...(soloDe ? { id: soloDe } : {}),
+        },
+        relations: { servicios: true },
+      });
+    return {
+      agendaPropia: soloDe !== undefined,
+      profesionales: porIncorporacion(negocio, profesionales).map((p) => ({
+        id: p.id,
+        nombre: p.nombreVisible,
+        servicioIds: p.todosLosServicios
+          ? null
+          : p.servicios.map((servicio) => servicio.id),
+      })),
+    };
+  }
+
+  /**
+   * Agenda de un día, incluidos los cancelados: todas o la de un profesional
+   * (RF-105).
+   */
+  async listar(
+    negocioId: string,
+    fecha: unknown,
+    profesionalId?: string,
+  ): Promise<TurnoVista[]> {
+    exigirValidos([
+      validarFecha(fecha),
+      profesionalId === undefined ? null : validarProfesionalId(profesionalId),
+    ]);
+    const delDia = {
+      negocioId,
+      fecha: fecha as string,
+      ...enLaAgendaDe(profesionalId),
+    };
     const turnos = await this.dataSource.getRepository(Turno).find({
       // Las reservas en línea vencidas sin pagar no se muestran (no ocupan).
       where: [
@@ -286,8 +348,16 @@ export class TurnoService {
     );
   }
 
-  /** Alta manual (CU 5, RF-24): el turno queda confirmado. */
-  async crear(negocio: Negocio, datos: DatosTurno): Promise<TurnoVista> {
+  /**
+   * Alta manual (CU 5, RF-24): el turno queda confirmado con el profesional
+   * elegido o, sin elegir, con el que tenga menos turnos ese día. Con `soloDe`
+   * (empleado que atiende), siempre queda a su nombre (CP-S6-86).
+   */
+  async crear(
+    negocio: Negocio,
+    datos: DatosTurno,
+    soloDe?: string,
+  ): Promise<TurnoVista> {
     const { cliente, errores } = leerCliente(datos);
     exigirValidos([
       ...errores,
@@ -295,7 +365,14 @@ export class TurnoService {
       validarFecha(datos.fecha),
       validarHora(datos.horaInicio),
       validarNota(datos.notaCliente),
+      datos.profesionalId === undefined || datos.profesionalId === null
+        ? null
+        : validarProfesionalId(datos.profesionalId),
     ]);
+    const elegido = (datos.profesionalId as string | undefined) ?? undefined;
+    if (soloDe && elegido && elegido !== soloDe) {
+      throw new ForbiddenException('Solo podés agendar turnos a tu nombre');
+    }
     const fecha = datos.fecha as string;
     const horaInicio = datos.horaInicio as string;
     exigirFuturo(fecha, horaInicio);
@@ -317,7 +394,7 @@ export class TurnoService {
             em,
             negocio,
             servicio,
-            await profesionalesDelServicio(em, negocio, servicio.id),
+            await this.candidatos(em, negocio, servicio, soloDe ?? elegido),
             fecha,
             horaInicio,
           );
@@ -350,6 +427,7 @@ export class TurnoService {
     negocio: Negocio,
     turnoId: string,
     datos: DatosTurno,
+    soloDe?: string,
   ): Promise<TurnoVista> {
     exigirValidos([
       'servicioId' in datos ? validarServicioId(datos.servicioId) : null,
@@ -360,7 +438,7 @@ export class TurnoService {
 
     const cambioParaElCliente = await this.dataSource.transaction(
       async (em) => {
-        const turno = await this.turnoVigente(em, negocio.id, turnoId);
+        const turno = await this.turnoVigente(em, negocio.id, turnoId, soloDe);
         const fecha = (datos.fecha as string | undefined) ?? turno.fecha;
         const horaInicio =
           (datos.horaInicio as string | undefined) ??
@@ -417,9 +495,13 @@ export class TurnoService {
   }
 
   /** Cancelación (CU 6, 2s; RF-26): libera el horario. */
-  async cancelar(negocio: Negocio, turnoId: string): Promise<TurnoVista> {
+  async cancelar(
+    negocio: Negocio,
+    turnoId: string,
+    soloDe?: string,
+  ): Promise<TurnoVista> {
     await this.dataSource.transaction(async (em) => {
-      const turno = await this.turnoVigente(em, negocio.id, turnoId);
+      const turno = await this.turnoVigente(em, negocio.id, turnoId, soloDe);
       turno.estado = EstadoTurno.CANCELADO;
       await em.save(turno);
     });
@@ -440,14 +522,18 @@ export class TurnoService {
     return aVista(turno, pago, avisos.get(turno.id) ?? null);
   }
 
-  /** El turno debe ser del negocio (RNF-7, CP-S3-41) y no estar cancelado. */
+  /**
+   * El turno debe ser del negocio (RNF-7, CP-S3-41), de su agenda si es un
+   * empleado que atiende (CP-S6-85), y no estar cancelado.
+   */
   private async turnoVigente(
     em: EntityManager,
     negocioId: string,
     turnoId: string,
+    soloDe?: string,
   ): Promise<Turno> {
     const turno = await em.findOne(Turno, {
-      where: { id: turnoId, negocioId },
+      where: { id: turnoId, negocioId, ...enLaAgendaDe(soloDe) },
       lock: { mode: 'pessimistic_write' },
     });
     if (!turno) {
@@ -536,6 +622,29 @@ export class TurnoService {
       }
       throw error;
     }
+  }
+
+  /** Entre quiénes se asigna un turno nuevo: el elegido o todos los que pueden. */
+  private async candidatos(
+    em: EntityManager,
+    negocio: Negocio,
+    servicio: Servicio,
+    profesionalId?: string,
+  ): Promise<Profesional[]> {
+    const posibles = await profesionalesDelServicio(em, negocio, servicio.id);
+    if (!profesionalId) {
+      return posibles;
+    }
+    const elegido = posibles.filter(({ id }) => id === profesionalId);
+    if (elegido.length === 0) {
+      throw invalido([
+        {
+          campo: 'profesionalId',
+          mensaje: 'Ese profesional no atiende o no realiza el servicio',
+        },
+      ]);
+    }
+    return elegido;
   }
 
   /**

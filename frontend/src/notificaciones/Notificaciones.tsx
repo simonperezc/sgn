@@ -74,7 +74,8 @@ export default function Notificaciones({ idToken, negocioId, onSesionVencida }: 
           <li key={n.id}>
             <span>
               {!n.leida && <strong className="etiqueta">Nueva · </strong>}
-              <strong>{n.turno.cliente}</strong> canceló su turno de {n.turno.servicio} del{' '}
+              <strong>{n.turno.cliente}</strong> canceló su turno de {n.turno.servicio} con{' '}
+              {n.turno.profesional} del{' '}
               {fechaLarga(n.turno.fecha)} a las {n.turno.horaInicio}.
               <span className="detalle-turno">
                 El horario quedó libre en la agenda.{' '}
