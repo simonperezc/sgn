@@ -10,6 +10,7 @@ import { Pago } from './entities/pago.entity';
 import { MetaFinanciera } from './entities/meta-financiera.entity';
 import { MovimientoFinanciero } from './entities/movimiento-financiero.entity';
 import { Empleado } from './entities/empleado.entity';
+import { Profesional } from './entities/profesional.entity';
 import { ConversacionBot } from './entities/conversacion-bot.entity';
 import { MensajeTurno } from './entities/mensaje-turno.entity';
 import { Notificacion } from './entities/notificacion.entity';
@@ -29,6 +30,7 @@ import { ClienteService } from './cliente.service';
       MovimientoFinanciero,
       MetaFinanciera,
       Empleado,
+      Profesional,
       ConversacionBot,
       MensajeTurno,
       Notificacion,

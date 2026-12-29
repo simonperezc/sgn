@@ -12,6 +12,7 @@ import { Plantilla } from '../entities/enums';
 import { Empleado } from '../entities/empleado.entity';
 import { panelesDeEmpleado, panelesPorPlantilla } from './paneles';
 import type { AccesoNegocio } from './negocio-acceso.guard';
+import { marcarComoProfesional } from '../profesionales/alta-profesional';
 import { detectarTipoImagen } from './foto';
 import {
   ErrorCampo,
@@ -88,16 +89,21 @@ export class NegocioService {
     ]);
 
     const propietario = await this.usuarios.findOneByOrFail({ idIAM });
-    const negocio = await this.negocios.save(
-      this.negocios.create({
-        nombre: (datos.nombre as string).trim(),
-        contacto: textoOpcional(datos.contacto),
-        direccion: textoOpcional(datos.direccion),
-        horarioDisponible: horarioNormalizado(datos.horarioDisponible),
-        plantilla: datos.plantilla as Plantilla,
-        propietarioId: propietario.id,
-      }),
-    );
+    const negocio = await this.negocios.manager.transaction(async (em) => {
+      const creado = await em.save(
+        em.create(Negocio, {
+          nombre: (datos.nombre as string).trim(),
+          contacto: textoOpcional(datos.contacto),
+          direccion: textoOpcional(datos.direccion),
+          horarioDisponible: horarioNormalizado(datos.horarioDisponible),
+          plantilla: datos.plantilla as Plantilla,
+          propietarioId: propietario.id,
+        }),
+      );
+      // RF-101: el dueño queda marcado como quien atiende turnos.
+      await marcarComoProfesional(em, creado.id, propietario);
+      return creado;
+    });
     return aVista(negocio, false);
   }
 

@@ -65,3 +65,40 @@ export function cambiarPanelesDefecto(idToken: string, negocioId: string, panele
 export function quitarEmpleado(idToken: string, negocioId: string, empleadoId: string) {
   return pedir<void>(`${ruta(negocioId)}/${empleadoId}`, idToken, { method: 'DELETE' })
 }
+
+/** Integrante del negocio que puede atender turnos (CU 24, RF-101). */
+export interface Profesional {
+  id: string
+  nombre: string
+  /** El nombre que ven los clientes al reservar. */
+  nombreVisible: string
+  esDueno: boolean
+  atiende: boolean
+  todosLosServicios: boolean
+  servicioIds: string[]
+}
+
+export type CambiosProfesional = Pick<
+  Profesional,
+  'nombreVisible' | 'atiende' | 'todosLosServicios'
+> & { servicioIds?: string[] }
+
+function rutaProfesionales(negocioId: string): string {
+  return `${apiUrl}/negocios/${negocioId}/profesionales`
+}
+
+export function listarProfesionales(idToken: string, negocioId: string) {
+  return pedir<Profesional[]>(rutaProfesionales(negocioId), idToken)
+}
+
+export function guardarProfesional(
+  idToken: string,
+  negocioId: string,
+  profesionalId: string,
+  cambios: CambiosProfesional,
+) {
+  return pedir<Profesional>(`${rutaProfesionales(negocioId)}/${profesionalId}`, idToken, {
+    method: 'PATCH',
+    body: JSON.stringify(cambios),
+  })
+}

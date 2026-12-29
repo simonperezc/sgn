@@ -8,9 +8,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
 import { Empleado } from '../entities/empleado.entity';
 import { Negocio } from '../entities/negocio.entity';
+import { Profesional } from '../entities/profesional.entity';
 import { Usuario } from '../entities/usuario.entity';
 import type { ErrorCampo } from '../negocios/negocio.validacion';
 import { panelesAsignables, panelesDeEmpleado } from '../negocios/paneles';
+import { marcarComoProfesional } from '../profesionales/alta-profesional';
 import {
   normalizarCorreo,
   validarCorreo,
@@ -117,15 +119,20 @@ export class EmpleadoService {
     }
 
     try {
-      const empleado = await this.empleados.save(
-        this.empleados.create({
-          negocioId: negocio.id,
-          usuarioId: usuario.id,
-          paneles: conPaneles
-            ? ordenar(datos.paneles as string[], asignables)
-            : null,
-        }),
-      );
+      const empleado = await this.empleados.manager.transaction(async (em) => {
+        const creado = await em.save(
+          em.create(Empleado, {
+            negocioId: negocio.id,
+            usuarioId: usuario.id,
+            paneles: conPaneles
+              ? ordenar(datos.paneles as string[], asignables)
+              : null,
+          }),
+        );
+        // RF-101: queda marcado como quien atiende turnos (CP-S6-54).
+        await marcarComoProfesional(em, negocio.id, usuario);
+        return creado;
+      });
       return this.vista(negocio, { ...empleado, usuario });
     } catch (error) {
       // CP-S5-05: el vínculo es único por negocio y usuario.
@@ -191,11 +198,19 @@ export class EmpleadoService {
 
   /**
    * Baja del empleado (RF-53): borra el vínculo y pierde el acceso al
-   * instante (CP-S5-19). Los turnos y clientes del negocio no cambian.
+   * instante (CP-S5-19). Los turnos y clientes del negocio no cambian. Como
+   * profesional solo deja de atender: su registro se conserva (RF-101).
    */
   async quitar(negocio: Negocio, empleadoId: string): Promise<void> {
     const empleado = await this.buscar(negocio, empleadoId);
-    await this.empleados.delete(empleado.id);
+    await this.empleados.manager.transaction(async (em) => {
+      await em.update(
+        Profesional,
+        { negocioId: negocio.id, usuarioId: empleado.usuarioId },
+        { atiende: false },
+      );
+      await em.delete(Empleado, empleado.id);
+    });
   }
 
   private async buscar(
