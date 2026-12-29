@@ -373,3 +373,8 @@
   min-height: 40px;
   font: inherit;
 }
+
+/* Antecedente clínico que ya no está vigente: sigue visible, atenuado. */
+.no-vigente {
+  opacity: 0.7;
+}

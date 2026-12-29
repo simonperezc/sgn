@@ -165,7 +165,7 @@ describe('Pago en línea con Mercado Pago (CU 8)', () => {
     ]);
     politica = await ds.getRepository(PoliticaPrivacidad).findOneByOrFail({
       destinatario: DestinatarioPolitica.CLIENTE,
-      version: '1.0',
+      version: '1.1',
     });
   });
 

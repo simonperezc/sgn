@@ -10,6 +10,8 @@ interface Props {
   idToken: string
   negocioId: string
   onSesionVencida: () => void
+  /** Rubro odontología y permiso del panel: enlaza la ficha odontológica (CU 14). */
+  verFichaOdontologica: boolean
 }
 
 const ESTADO: Record<string, string> = {
@@ -23,7 +25,12 @@ const RESULTADO: Record<string, string> = {
 }
 
 /** CU 11: ficha del cliente con próximos turnos e historial de cerrados (RF-43, RF-88), notas y contacto (RF-44). */
-export default function FichaCliente({ idToken, negocioId, onSesionVencida }: Props) {
+export default function FichaCliente({
+  idToken,
+  negocioId,
+  onSesionVencida,
+  verFichaOdontologica,
+}: Props) {
   const { clienteId = '' } = useParams()
   const [ficha, setFicha] = useState<Ficha | null>(null)
   const [noEncontrado, setNoEncontrado] = useState(false)
@@ -122,6 +129,13 @@ export default function FichaCliente({ idToken, negocioId, onSesionVencida }: Pr
     <section>
       <h2>{ficha.nombre}</h2>
       {volver}
+      {verFichaOdontologica && (
+        <p>
+          <Link to={`/negocios/${negocioId}/tratamientos/pacientes/${clienteId}`}>
+            Ver ficha odontológica
+          </Link>
+        </p>
+      )}
 
       <form className="formulario" onSubmit={(e) => void guardar(e)} noValidate>
         <h3>Datos de contacto y notas</h3>

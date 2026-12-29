@@ -24,6 +24,8 @@ import TurnosAResolver from '../agenda/TurnosAResolver'
 import Finanzas from '../finanzas/Finanzas'
 import Empleados from '../empleados/Empleados'
 import Notificaciones from '../notificaciones/Notificaciones'
+import FichaOdontologica from '../odontologia/FichaOdontologica'
+import Tratamientos from '../odontologia/Tratamientos'
 import { puedeUsar } from './paneles'
 import type { Errores } from './validacion'
 import './negocios.css'
@@ -61,7 +63,7 @@ function ConNegocio({
     )
   }
   const permitido =
-    negocio.rol === 'DUENO' || (!soloDueno && (!panel || puedeUsar(negocio, panel)))
+    (negocio.rol === 'DUENO' || !soloDueno) && (!panel || puedeUsar(negocio, panel))
   if (!permitido) {
     return (
       <p role="alert">
@@ -320,6 +322,38 @@ export default function AreaNegocios({
                     idToken={idToken}
                     negocioId={negocio.id}
                     onSesionVencida={onSesionVencida}
+                    verFichaOdontologica={puedeUsar(negocio, 'tratamientos')}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/tratamientos"
+            element={
+              <ConNegocio negocios={negocios} panel="tratamientos">
+                {(negocio) => (
+                  <Tratamientos
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/tratamientos/pacientes/:clienteId"
+            element={
+              <ConNegocio negocios={negocios} panel="tratamientos">
+                {(negocio) => (
+                  <FichaOdontologica
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                    verClientes={puedeUsar(negocio, 'clientes')}
                   />
                 )}
               </ConNegocio>
