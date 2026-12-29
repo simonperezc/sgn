@@ -54,7 +54,7 @@ export interface DatosTurno {
   clienteId?: string
   clienteNuevo?: { nombre: string; telefono: string }
   servicioId: string | null
-  /** Solo en el alta; sin elegir, el que tenga menos turnos ese día. */
+  /** Sin elegir en el alta, el que tenga menos turnos ese día. */
   profesionalId?: string
   fecha: string
   horaInicio: string
@@ -262,9 +262,12 @@ export const NOMBRE_RESULTADO: Record<ResultadoTurno, string> = {
   NO_ASISTIO: 'No asistió',
 }
 
-/** CU 25: turno agendado dentro de un cierre o de una ausencia. */
+/**
+ * CU 25: turno agendado dentro de un cierre o de una ausencia, o de un
+ * profesional que va a dejar de atender (BAJA).
+ */
 export interface TurnoAResolver extends Turno {
-  motivo: 'CIERRE' | 'AUSENCIA'
+  motivo: 'CIERRE' | 'AUSENCIA' | 'BAJA'
 }
 
 /** Resultado de una acción sobre varios turnos: los que no se pudieron traen el motivo. */
@@ -276,23 +279,43 @@ export interface ResultadoMasivo {
 export async function listarTurnosAResolver(
   idToken: string,
   negocioId: string,
+  /** Con un profesional, todos sus turnos futuros, para poder darlo de baja. */
+  bajaDe?: string,
 ): Promise<TurnoAResolver[]> {
-  const respuesta = await fetch(`${ruta(negocioId)}/a-resolver`, { headers: cabeceras(idToken) })
+  const consulta = bajaDe ? `?${new URLSearchParams({ profesionalId: bajaDe })}` : ''
+  const respuesta = await fetch(`${ruta(negocioId)}/a-resolver${consulta}`, {
+    headers: cabeceras(idToken),
+  })
   if (!respuesta.ok) {
     throw await errorDe(respuesta)
   }
   return (await respuesta.json()) as TurnoAResolver[]
 }
 
-export async function cancelarAfectados(
+export function cancelarAfectados(
   idToken: string,
   negocioId: string,
   turnoIds: string[],
+  bajaDe?: string,
 ): Promise<ResultadoMasivo> {
-  const respuesta = await fetch(`${ruta(negocioId)}/a-resolver/cancelar`, {
+  return resolver(idToken, `${ruta(negocioId)}/a-resolver/cancelar`, { turnoIds, bajaDe })
+}
+
+/** RF-107: a un profesional o, con null, a cualquiera que pueda. */
+export function reasignarTurnos(
+  idToken: string,
+  negocioId: string,
+  turnoIds: string[],
+  profesionalId: string | null,
+): Promise<ResultadoMasivo> {
+  return resolver(idToken, `${ruta(negocioId)}/a-resolver/reasignar`, { turnoIds, profesionalId })
+}
+
+async function resolver(idToken: string, url: string, datos: object): Promise<ResultadoMasivo> {
+  const respuesta = await fetch(url, {
     method: 'POST',
     headers: cabeceras(idToken),
-    body: JSON.stringify({ turnoIds }),
+    body: JSON.stringify(datos),
   })
   if (!respuesta.ok) {
     throw await errorDe(respuesta)

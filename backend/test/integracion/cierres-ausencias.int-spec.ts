@@ -382,6 +382,309 @@ describe('Cierres y ausencias (CU 25, RF-106)', () => {
     expect(await ds.getRepository(AusenciaProfesional).count()).toBe(0);
   });
 
+  describe('Reasignación y baja (RF-107)', () => {
+    const turnoDe = (id: string) =>
+      ds.getRepository(Turno).findOneOrFail({
+        where: { id },
+        relations: { cliente: true },
+      });
+    const reasignar = (turnos: Turno[], profesionalId: string | null) =>
+      pedir('post', 'turnos/a-resolver/reasignar', {
+        turnoIds: turnos.map((turno) => turno.id),
+        profesionalId,
+      });
+    const darDeBajaAEva = async () => {
+      const [empleado] = await ds.getRepository(Empleado).find();
+      return pedir('delete', `empleados/${empleado.id}`);
+    };
+    const chatDe = async (turno: Turno) =>
+      (await turnoDe(turno.id)).cliente.telegramChatId as string;
+
+    it('CP-S6-95: al cambiar solo el profesional, el turno pasa a la otra agenda y el cliente recibe el aviso con "Cancelar turno"', async () => {
+      const turno = await guardarTurno(eva, '10:00');
+
+      const respuesta = await pedir('patch', `turnos/${turno.id}`, {
+        profesionalId: flor.id,
+      }).expect(200);
+
+      expect(respuesta.body).toMatchObject({
+        horaInicio: '10:00',
+        profesional: { id: flor.id },
+        avisoCliente: 'ENVIADO',
+      });
+      const aviso = canal.ultimo(await chatDe(turno));
+      expect(aviso.texto).toContain('cambió tu turno');
+      expect(aviso.texto).toContain('Consulta con Florencia el');
+      expect(aviso.botones).toEqual([
+        [{ texto: 'Cancelar turno', dato: `rc:${turno.id}` }],
+      ]);
+    });
+
+    it('CP-S6-96: con el profesional cambiado, el cliente puede cancelar a menos de 23 horas y el negocio recibe la notificación', async () => {
+      const todoElDia = Object.fromEntries(
+        Object.keys(HORARIO).map((dia) => [
+          dia,
+          [{ inicio: '00:00', fin: '23:59' }],
+        ]),
+      );
+      await ds
+        .getRepository(Negocio)
+        .update(negocio.id, { horarioDisponible: todoElDia });
+      // Dentro de 2 horas; si no entra en el día, mañana a la 01:00.
+      const inicio = aMinutos(ahoraEnUruguay().hora) + 120;
+      const turno =
+        inicio + 60 < 24 * 60
+          ? await guardarTurno(eva, aHora(inicio), HOY)
+          : await guardarTurno(eva, '01:00', sumarDias(HOY, 1));
+      const chatId = await chatDe(turno);
+      const chat = { id: Number(chatId), type: 'private' };
+      const from = { id: Number(chatId), is_bot: false, first_name: 'Ana' };
+      const tocar = (data: string) =>
+        api()
+          .post('/webhooks/telegram')
+          .set('X-Telegram-Bot-Api-Secret-Token', SECRETO_TELEGRAM)
+          .send({
+            update_id: ++secuencia + 9000,
+            callback_query: {
+              id: data,
+              from,
+              message: { message_id: 1, chat },
+              data,
+            },
+          })
+          .expect(200);
+
+      // Sin cambios del negocio, rige el límite de 23 horas.
+      await tocar(`rc:${turno.id}`);
+      await tocar('cc:si');
+      expect((await turnoDe(turno.id)).estado).toBe(EstadoTurno.CONFIRMADO);
+
+      await pedir('patch', `turnos/${turno.id}`, {
+        profesionalId: flor.id,
+      }).expect(200);
+      await tocar(`rc:${turno.id}`);
+      await tocar('cc:si');
+
+      expect((await turnoDe(turno.id)).estado).toBe(EstadoTurno.CANCELADO);
+      const panel = await pedir('get', 'notificaciones').expect(200);
+      expect(panel.body).toMatchObject({
+        noLeidas: 1,
+        notificaciones: [{ turno: { id: turno.id } }],
+      });
+    });
+
+    it('CP-S6-97: un segundo cambio sin mover la hora también se avisa', async () => {
+      const limpieza = await ds
+        .getRepository(Servicio)
+        .save({ nombre: 'Limpieza', duracionMin: 60, negocioId: negocio.id });
+      const turno = await guardarTurno(eva, '10:00');
+      const chat = await chatDe(turno);
+
+      await pedir('patch', `turnos/${turno.id}`, {
+        servicioId: limpieza.id,
+      }).expect(200);
+      await pedir('patch', `turnos/${turno.id}`, {
+        profesionalId: flor.id,
+      }).expect(200);
+
+      expect(canal.de(chat).map((mensaje) => mensaje.texto)).toEqual([
+        expect.stringContaining('Limpieza con Eva'),
+        expect.stringContaining('Limpieza con Florencia'),
+      ]);
+    });
+
+    it('CP-S6-98: no se reasigna a quien no realiza el servicio, y el turno no cambia', async () => {
+      const limpieza = await ds
+        .getRepository(Servicio)
+        .save({ nombre: 'Limpieza', duracionMin: 60, negocioId: negocio.id });
+      await pedir('patch', `profesionales/${flor.id}`, {
+        todosLosServicios: false,
+        servicioIds: [limpieza.id],
+      }).expect(200);
+      const turno = await guardarTurno(eva, '10:00');
+
+      const respuesta = await pedir('patch', `turnos/${turno.id}`, {
+        profesionalId: flor.id,
+      }).expect(400);
+      expect(JSON.stringify(respuesta.body)).toContain(
+        'no atiende o no realiza el servicio',
+      );
+      const masivo = await reasignar([turno], null).expect(200);
+      expect(masivo.body).toEqual({
+        resueltos: [],
+        sinResolver: [
+          {
+            id: turno.id,
+            motivo: 'Ningún otro profesional realiza ese servicio',
+          },
+        ],
+      });
+
+      expect(await turnoDe(turno.id)).toMatchObject({
+        profesionalId: eva.id,
+        cambiadoPorNegocio: false,
+      });
+      expect(canal.enviados).toEqual([]);
+    });
+
+    it('CP-S6-99: con turnos futuros, la baja y desmarcar "Atiende turnos" se rechazan y muestran los turnos', async () => {
+      const turno = await guardarTurno(eva, '10:00');
+
+      for (const respuesta of [
+        await darDeBajaAEva(),
+        await pedir('patch', `profesionales/${eva.id}`, { atiende: false }),
+      ]) {
+        expect(respuesta.status).toBe(409);
+        expect(respuesta.body).toMatchObject({
+          message:
+            'Eva tiene 1 turno futuro. Reasignalos o cancelalos antes de seguir.',
+          motivo: 'TURNOS_FUTUROS',
+          profesionalId: eva.id,
+          turnos: [{ id: turno.id, fecha: FECHA, horaInicio: '10:00' }],
+        });
+      }
+
+      expect(await ds.getRepository(Empleado).count()).toBe(1);
+      expect(
+        await ds.getRepository(Profesional).findOneBy({ id: eva.id }),
+      ).toMatchObject({ atiende: true });
+    });
+
+    it('CP-S6-100 (servidor): reasignar todos los turnos permite completar la baja', async () => {
+      const turnos = [
+        await guardarTurno(eva, '10:00'),
+        await guardarTurno(eva, '11:00'),
+        await guardarTurno(eva, '10:00', sumarDias(FECHA, 1)),
+      ];
+      const lista = await pedir(
+        'get',
+        `turnos/a-resolver?profesionalId=${eva.id}`,
+      ).expect(200);
+      expect(lista.body).toMatchObject(
+        turnos.map(({ id }) => ({ id, motivo: 'BAJA' })),
+      );
+
+      const respuesta = await reasignar(turnos, flor.id).expect(200);
+
+      expect(respuesta.body).toEqual({
+        resueltos: turnos.map(({ id }) => id),
+        sinResolver: [],
+      });
+      expect(
+        await ds.getRepository(Turno).countBy({ profesionalId: flor.id }),
+      ).toBe(3);
+      expect(canal.enviados).toHaveLength(3);
+      expect((await darDeBajaAEva()).status).toBe(204);
+    });
+
+    it('CP-S6-101: al reasignar todos, pasan los que entran y el resto sigue en la lista con el motivo', async () => {
+      const turnos = [
+        await guardarTurno(eva, '10:00'),
+        await guardarTurno(eva, '11:00'),
+        await guardarTurno(eva, '12:00'),
+      ];
+      await guardarTurno(flor, '11:00');
+      canal.vaciar();
+
+      const respuesta = await reasignar(turnos, flor.id).expect(200);
+
+      expect(respuesta.body).toEqual({
+        resueltos: [turnos[0].id, turnos[2].id],
+        sinResolver: [
+          { id: turnos[1].id, motivo: 'Ese horario ya está ocupado.' },
+        ],
+      });
+      const lista = await pedir(
+        'get',
+        `turnos/a-resolver?profesionalId=${eva.id}`,
+      ).expect(200);
+      expect(lista.body).toMatchObject([{ id: turnos[1].id }]);
+      expect(canal.enviados).toHaveLength(2);
+    });
+
+    it('CP-S6-102: sin turnos futuros la baja se completa y el historial conserva quién atendió', async () => {
+      const turno = await guardarTurno(eva, '10:00', sumarDias(HOY, -1));
+      await pedir('post', `turnos/${turno.id}/cierre`, {
+        resultado: 'REALIZADO',
+      }).expect(200);
+
+      expect((await darDeBajaAEva()).status).toBe(204);
+
+      const ficha = await pedir('get', `clientes/${turno.clienteId}`).expect(
+        200,
+      );
+      expect(ficha.body).toMatchObject({
+        historial: [{ id: turno.id, profesional: 'Eva' }],
+      });
+    });
+
+    it('resuelve una ausencia pasando los turnos a cualquiera, y cancela los de una baja', async () => {
+      const turno = await guardarTurno(eva, '10:00');
+      const deFlor = await guardarTurno(flor, '15:00');
+      await ausentar(eva).expect(201);
+
+      await reasignar([turno], null).expect(200);
+      expect((await turnoDe(turno.id)).profesionalId).toBe(flor.id);
+      expect(await aResolver()).toEqual([]);
+
+      const cancelados = await pedir('post', 'turnos/a-resolver/cancelar', {
+        turnoIds: [deFlor.id],
+        bajaDe: flor.id,
+      }).expect(200);
+      expect(cancelados.body).toMatchObject({ resueltos: [deFlor.id] });
+    });
+
+    it('un empleado que atiende no reasigna sus turnos ni ve los de una baja', async () => {
+      const turno = await guardarTurno(eva, '10:00');
+
+      await pedir(
+        'patch',
+        `turnos/${turno.id}`,
+        { profesionalId: flor.id },
+        EVA,
+      ).expect(403);
+      await pedir(
+        'post',
+        'turnos/a-resolver/reasignar',
+        { turnoIds: [turno.id], profesionalId: flor.id },
+        EVA,
+      ).expect(403);
+      await pedir(
+        'get',
+        `turnos/a-resolver?profesionalId=${flor.id}`,
+        undefined,
+        EVA,
+      ).expect(403);
+
+      expect((await turnoDe(turno.id)).profesionalId).toBe(eva.id);
+    });
+
+    it('una reserva simultánea con la baja nunca deja un turno sin quien lo atienda', async () => {
+      const cliente = (await guardarTurno(flor, '09:00')).clienteId;
+      for (let i = 0; i < 8; i++) {
+        await ds.getRepository(Profesional).update(eva.id, { atiende: true });
+        await ds.getRepository(Turno).delete({ profesionalId: eva.id });
+
+        const [alta, baja] = await Promise.all([
+          pedir('post', 'turnos', {
+            clienteId: cliente,
+            servicioId: consulta.id,
+            profesionalId: eva.id,
+            fecha: FECHA,
+            horaInicio: '10:00',
+          }),
+          pedir('patch', `profesionales/${eva.id}`, { atiende: false }),
+        ]);
+
+        // Gana una sola de las dos.
+        expect([alta.status === 201, baja.status === 200].sort()).toEqual([
+          false,
+          true,
+        ]);
+      }
+    });
+  });
+
   it('lista los bloqueos vigentes y no acepta profesionales de otro negocio (RNF-7)', async () => {
     const [duena] = await ds.getRepository(Usuario).findBy({ idIAM: DUENA });
     const otro = await ds.getRepository(Negocio).save({

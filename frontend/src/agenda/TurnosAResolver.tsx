@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { SesionVencidaError } from '../auth/api'
 import { listarServicios, OperacionRechazadaError, type Servicio } from '../negocios/api'
 import {
@@ -7,6 +7,7 @@ import {
   estadoDePago,
   listarProfesionalesAgenda,
   listarTurnosAResolver,
+  reasignarTurnos,
   type ProfesionalesAgenda,
   type ResultadoMasivo,
   type TurnoAResolver,
@@ -28,6 +29,7 @@ const ERROR_GENERAL = 'No pudimos completar la operación. Probá de nuevo en un
 const MOTIVO: Record<TurnoAResolver['motivo'], string> = {
   CIERRE: 'El negocio está cerrado ese día',
   AUSENCIA: 'El profesional está ausente',
+  BAJA: 'Va a dejar de atender',
 }
 
 interface Datos {
@@ -36,17 +38,25 @@ interface Datos {
   equipo: ProfesionalesAgenda
 }
 
-/** Turnos agendados dentro de un cierre o una ausencia (CU 25, pasos 4 a 6). */
+/**
+ * Turnos agendados dentro de un cierre o una ausencia (CU 25, pasos 4 a 6) o,
+ * con ?profesional=, todos los futuros de alguien que se quiere dar de baja
+ * (RF-107): se reasignan, se mueven o se cancelan.
+ */
 export default function TurnosAResolver({
   idToken,
   negocioId,
   onSesionVencida,
   verClientes,
 }: Props) {
+  const [parametros] = useSearchParams()
+  const bajaDe = parametros.get('profesional') ?? undefined
   const [datos, setDatos] = useState<Datos | null>(null)
   const [editando, setEditando] = useState<TurnoAResolver | null>(null)
   /** Id del turno a cancelar, o "todos". */
   const [aCancelar, setACancelar] = useState<string | null>(null)
+  /** Vacío: cualquiera que pueda. */
+  const [destino, setDestino] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -57,7 +67,7 @@ export default function TurnosAResolver({
   useEffect(() => {
     let cancelado = false
     Promise.all([
-      listarTurnosAResolver(idToken, negocioId),
+      listarTurnosAResolver(idToken, negocioId, bajaDe),
       listarServicios(idToken, negocioId),
       listarProfesionalesAgenda(idToken, negocioId),
     ])
@@ -72,17 +82,36 @@ export default function TurnosAResolver({
     return () => {
       cancelado = true
     }
-  }, [idToken, negocioId, onSesionVencida, version])
+  }, [idToken, negocioId, bajaDe, onSesionVencida, version])
 
-  async function cancelar(turnoIds: string[]) {
+  function cancelar(turnoIds: string[]) {
+    return resolver('Cancelaste', () => cancelarAfectados(idToken, negocioId, turnoIds, bajaDe))
+  }
+
+  function reasignar(turnoIds: string[]) {
+    return resolver('Reasignaste', () =>
+      reasignarTurnos(idToken, negocioId, turnoIds, destino || null),
+    )
+  }
+
+  async function resolver(hecho: string, accion: () => Promise<ResultadoMasivo>) {
     setError(null)
     setAviso(null)
     setEnviando(true)
     try {
-      const resultado = await cancelarAfectados(idToken, negocioId, turnoIds)
+      const resultado = await accion()
       const cantidad = resultado.resueltos.length
       setSinResolver(resultado.sinResolver)
-      setAviso(cantidad === 1 ? 'Cancelaste 1 turno.' : `Cancelaste ${cantidad} turnos.`)
+      const pendientes = resultado.sinResolver.length
+      setAviso(
+        [
+          cantidad > 0 && `${hecho} ${cantidad === 1 ? '1 turno' : `${cantidad} turnos`}.`,
+          pendientes > 0 &&
+            `${pendientes === 1 ? 'Queda 1' : `Quedan ${pendientes}`} sin resolver: abajo está el motivo.`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      )
       setACancelar(null)
       setVersion((v) => v + 1)
     } catch (causa) {
@@ -94,15 +123,29 @@ export default function TurnosAResolver({
   }
 
   const turnos = datos?.turnos ?? []
+  const equipo = datos?.equipo
+  const destinos = equipo?.profesionales.filter((p) => p.id !== bajaDe) ?? []
+  // En un cierre no hay a quién reasignar: se mueven o se cancelan.
+  const reasignables = turnos.filter((turno) => turno.motivo !== 'CIERRE')
+  const puedeReasignar =
+    !equipo?.agendaPropia && destinos.length > (bajaDe ? 0 : 1) && reasignables.length > 0
+  const deQuien = equipo?.profesionales.find((p) => p.id === bajaDe)?.nombre
 
   return (
     <section>
-      <h2>Turnos a resolver</h2>
+      <h2>{deQuien ? `Turnos futuros de ${deQuien}` : 'Turnos a resolver'}</h2>
       <p>
-        <Link to={`/negocios/${negocioId}/agenda`}>Volver a la agenda</Link>
+        {bajaDe ? (
+          <Link to={`/negocios/${negocioId}/empleados`}>Volver a empleados</Link>
+        ) : (
+          <Link to={`/negocios/${negocioId}/agenda`}>Volver a la agenda</Link>
+        )}
       </p>
       <p className="detalle">
-        Quedaron dentro de un cierre o de una ausencia. Si el cliente tiene Telegram vinculado, le
+        {bajaDe
+          ? 'Reasignalos o cancelalos para poder dejar de ofrecer a esta persona.'
+          : 'Quedaron dentro de un cierre o de una ausencia.'}{' '}
+        Si el cliente tiene Telegram vinculado, le
         avisamos el cambio.
       </p>
       {error && <p role="alert" className="error">{error}</p>}
@@ -125,10 +168,26 @@ export default function TurnosAResolver({
           onGuardado={(guardado) => {
             setEditando(null)
             setSinResolver([])
-            setAviso(`Moviste el turno al ${fechaLarga(guardado.fecha)}, ${guardado.horaInicio}.`)
+            setAviso(
+              `El turno quedó para el ${fechaLarga(guardado.fecha)}, ${guardado.horaInicio}, con ${guardado.profesional.nombre}.`,
+            )
             setVersion((v) => v + 1)
           }}
         />
+      )}
+
+      {!editando && puedeReasignar && (
+        <label className="filtro-agenda">
+          Reasignar a
+          <select value={destino} onChange={(e) => setDestino(e.target.value)}>
+            <option value="">Cualquiera que pueda</option>
+            {destinos.map((profesional) => (
+              <option key={profesional.id} value={profesional.id}>
+                {profesional.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
 
       {!editando && turnos.length > 1 && (
@@ -144,7 +203,19 @@ export default function TurnosAResolver({
               </button>
             </>
           ) : (
-            <button onClick={() => setACancelar('todos')}>Cancelar todos</button>
+            <>
+              {puedeReasignar && reasignables.length > 1 && (
+                <button
+                  disabled={enviando}
+                  onClick={() => void reasignar(reasignables.map((t) => t.id))}
+                >
+                  {enviando ? 'Reasignando…' : 'Reasignar todos'}
+                </button>
+              )}
+              <button disabled={enviando} onClick={() => setACancelar('todos')}>
+                Cancelar todos
+              </button>
+            </>
           )}
         </div>
       )}
@@ -180,6 +251,11 @@ export default function TurnosAResolver({
               </span>
             ) : (
               <span className="acciones">
+                {puedeReasignar && turno.motivo !== 'CIERRE' && (
+                  <button disabled={enviando} onClick={() => void reasignar([turno.id])}>
+                    Reasignar
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setEditando(turno)

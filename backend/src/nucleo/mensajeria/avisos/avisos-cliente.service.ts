@@ -34,7 +34,7 @@ export function inicioDelTurno(fecha: string, hora: string): Date {
 
 /**
  * Avisos al cliente de lo que hace el negocio con sus turnos (RF-98): alta,
- * cambio de fecha, hora o servicio, y cancelación. Telegram solo permite
+ * cambio de fecha, hora, servicio o profesional, y cancelación. Telegram solo permite
  * escribirle a quien ya habló con el bot: sin chat vinculado, el aviso queda
  * registrado como SIN_CANAL y la agenda lo muestra (CP-S5-72).
  */
@@ -65,25 +65,18 @@ export class AvisosClienteService implements OnModuleInit {
     if (!turno) return;
     const tipo = TIPO[evento.tipo];
     const chat = turno.cliente.telegramChatId;
-    const registro = {
-      turnoId: turno.id,
-      tipo,
-      inicioTurno: inicioDelTurno(turno.fecha, turno.horaInicio),
-    };
-    const tomado = await this.dataSource
-      .createQueryBuilder()
-      .insert()
-      .into(MensajeTurno)
-      .values({
-        ...registro,
+    const mensajes = this.dataSource.getRepository(MensajeTurno);
+    const registro = await mensajes.save(
+      mensajes.create({
+        turnoId: turno.id,
+        tipo,
+        inicioTurno: inicioDelTurno(turno.fecha, turno.horaInicio),
         estado: chat
           ? EstadoMensajeTurno.PENDIENTE
           : EstadoMensajeTurno.SIN_CANAL,
-      })
-      .orIgnore()
-      .returning(['id'])
-      .execute();
-    if (!chat || (tomado.raw as unknown[]).length === 0) {
+      }),
+    );
+    if (!chat) {
       return;
     }
     let estado = EstadoMensajeTurno.ENVIADO;
@@ -96,9 +89,7 @@ export class AvisosClienteService implements OnModuleInit {
       );
       estado = EstadoMensajeTurno.FALLIDO;
     }
-    await this.dataSource
-      .getRepository(MensajeTurno)
-      .update(registro, { estado });
+    await mensajes.update(registro.id, { estado });
   }
 
   private async mensaje(

@@ -2,10 +2,10 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
-  Unique,
 } from 'typeorm';
 import { EstadoMensajeTurno, TipoMensajeTurno } from './enums';
 import { Turno } from './turno.entity';
@@ -14,10 +14,15 @@ import { Turno } from './turno.entity';
  * Registro de cada mensaje al cliente sobre un turno. Los recordatorios no
  * se programan: se calculan al ejecutar la tarea, y este registro evita
  * enviarlos dos veces (CP-S5-55). Como la clave incluye el inicio del turno,
- * si el turno se mueve le corresponden recordatorios nuevos (CP-S5-57).
+ * si el turno se mueve le corresponden recordatorios nuevos (CP-S5-57). Los
+ * avisos de cambios no son únicos: puede haber varios a la misma hora, por
+ * ejemplo si cambia el servicio y después el profesional (CP-S6-97).
  */
 @Entity('mensaje_turno')
-@Unique('uq_mensaje_turno', ['turnoId', 'tipo', 'inicioTurno'])
+@Index('uq_recordatorio_turno', ['turnoId', 'tipo', 'inicioTurno'], {
+  unique: true,
+  where: `tipo IN ('RECORDATORIO_24H', 'RECORDATORIO_2H')`,
+})
 export class MensajeTurno {
   @PrimaryGeneratedColumn('uuid')
   id: string;

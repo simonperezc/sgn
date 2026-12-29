@@ -10,7 +10,8 @@ import {
 import HorarioEditor from '../negocios/HorarioEditor'
 import { errorEnSemana, resumenSemana } from '../negocios/horarios'
 import type { Errores } from '../negocios/validacion'
-import { guardarProfesional, listarProfesionales, type Profesional } from './api'
+import { Link } from 'react-router'
+import { conTurnosFuturos, guardarProfesional, listarProfesionales, type Profesional } from './api'
 
 interface Props {
   idToken: string
@@ -32,6 +33,8 @@ export default function Profesionales({
   const [servicios, setServicios] = useState<Servicio[]>([])
   const [edicion, setEdicion] = useState<Profesional | null>(null)
   const [errores, setErrores] = useState<Errores>({})
+  /** Profesional con turnos futuros: no se puede desmarcar (RF-107). */
+  const [porResolver, setPorResolver] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
 
   useEffect(() => {
@@ -56,6 +59,7 @@ export default function Profesionales({
     evento.preventDefault()
     if (!edicion) return
     setErrores({})
+    setPorResolver(null)
     const errorHorario = edicion.horario ? errorEnSemana(edicion.horario) : null
     if (errorHorario) {
       setErrores({ horario: errorHorario })
@@ -78,8 +82,10 @@ export default function Profesionales({
       if (causa instanceof SesionVencidaError) onSesionVencida()
       else if (causa instanceof DatosInvalidosError)
         setErrores(Object.fromEntries(causa.campos.map((c) => [c.campo, c.mensaje])))
-      else if (causa instanceof OperacionRechazadaError) setErrores({ general: causa.message })
-      else setErrores({ general: ERROR_GENERAL })
+      else if (causa instanceof OperacionRechazadaError) {
+        setErrores({ general: causa.message })
+        setPorResolver(conTurnosFuturos(causa.detalle))
+      } else setErrores({ general: ERROR_GENERAL })
     }
   }
 
@@ -251,7 +257,12 @@ export default function Profesionales({
                 </fieldset>
                 {errores.general && (
                   <span role="alert" className="error">
-                    {errores.general}
+                    {errores.general}{' '}
+                    {porResolver && (
+                      <Link to={`/negocios/${negocioId}/turnos-a-resolver?profesional=${porResolver}`}>
+                        Ver los turnos
+                      </Link>
+                    )}
                   </span>
                 )}
                 <div className="acciones">

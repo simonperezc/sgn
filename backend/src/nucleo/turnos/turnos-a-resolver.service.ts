@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   HttpException,
   Injectable,
   Logger,
@@ -13,11 +14,14 @@ import { EstadoTurno } from '../entities/enums';
 import { Negocio } from '../entities/negocio.entity';
 import { Pago } from '../entities/pago.entity';
 import { Turno } from '../entities/turno.entity';
+import { turnosFuturosDe } from '../profesionales/dejar-de-atender';
+import { esUuid } from '../profesionales/profesional.validacion';
 import { aVista, TurnoService, type TurnoVista } from './turno.service';
 
 /** Turno que quedó dentro de un cierre o una ausencia. */
 export interface TurnoAResolver extends TurnoVista {
-  motivo: 'CIERRE' | 'AUSENCIA';
+  /** BAJA: turnos futuros de un profesional que va a dejar de atender. */
+  motivo: 'CIERRE' | 'AUSENCIA' | 'BAJA';
 }
 
 /** Resultado de una acción sobre varios turnos. */
@@ -41,7 +45,32 @@ export class TurnosAResolverService {
     private readonly turnos: TurnoService,
   ) {}
 
-  async listar(negocio: Negocio, soloDe?: string): Promise<TurnoAResolver[]> {
+  /**
+   * Afectados por cierres y ausencias o, con `bajaDe`, todos los turnos futuros
+   * de ese profesional, para poder darlo de baja (RF-107).
+   */
+  async listar(
+    negocio: Negocio,
+    soloDe?: string,
+    bajaDe?: unknown,
+  ): Promise<TurnoAResolver[]> {
+    if (bajaDe !== undefined) {
+      if (soloDe) {
+        throw new ForbiddenException('Solo podés ver tu agenda');
+      }
+      if (!esUuid(bajaDe)) {
+        throw new BadRequestException('Elegí un profesional válido');
+      }
+      const suyos = await turnosFuturosDe(
+        this.dataSource.manager,
+        negocio.id,
+        bajaDe,
+      );
+      return this.conPago(
+        suyos.map((turno) => ({ turno, motivo: 'BAJA' as const })),
+      );
+    }
+
     const ahora = ahoraEnUruguay();
     const bloqueos = await bloqueosEntre(
       this.dataSource.manager,
@@ -69,7 +98,18 @@ export class TurnosAResolverService {
           turno.horaInicio.slice(0, 5) > ahora.hora,
       )
       .map((turno) => ({ turno, motivo: bloqueoDelTurno(bloqueos, turno) }))
-      .filter((afectado) => afectado.motivo !== null);
+      .filter(
+        (
+          afectado,
+        ): afectado is { turno: Turno; motivo: 'CIERRE' | 'AUSENCIA' } =>
+          afectado.motivo !== null,
+      );
+    return this.conPago(afectados);
+  }
+
+  private async conPago(
+    afectados: { turno: Turno; motivo: TurnoAResolver['motivo'] }[],
+  ): Promise<TurnoAResolver[]> {
     const pagos = afectados.length
       ? await this.dataSource
           .getRepository(Pago)
@@ -78,7 +118,7 @@ export class TurnosAResolverService {
     const porTurno = new Map(pagos.map((pago) => [pago.turnoId, pago]));
     return afectados.map(({ turno, motivo }) => ({
       ...aVista(turno, porTurno.get(turno.id)),
-      motivo: motivo as TurnoAResolver['motivo'],
+      motivo,
     }));
   }
 
@@ -90,10 +130,11 @@ export class TurnosAResolverService {
     negocio: Negocio,
     turnoIds: unknown,
     soloDe?: string,
+    bajaDe?: unknown,
   ): Promise<ResultadoMasivo> {
     const ids = this.leerIds(turnoIds);
     const afectados = new Set(
-      (await this.listar(negocio, soloDe)).map((turno) => turno.id),
+      (await this.listar(negocio, soloDe, bajaDe)).map((turno) => turno.id),
     );
     return this.porCada(ids, async (id) => {
       if (!afectados.has(id)) {
@@ -103,15 +144,35 @@ export class TurnosAResolverService {
     });
   }
 
+  /**
+   * Pasa los turnos a un profesional o, con nulo, a cualquiera que pueda, cada
+   * uno con su aviso. Los que no entran siguen en la lista (CP-S6-101).
+   */
+  async reasignar(
+    negocio: Negocio,
+    turnoIds: unknown,
+    profesionalId: unknown,
+    soloDe?: string,
+  ): Promise<ResultadoMasivo> {
+    if (soloDe) {
+      throw new ForbiddenException(
+        'No podés pasarle tus turnos a otra persona',
+      );
+    }
+    const ids = this.leerIds(turnoIds);
+    if (profesionalId !== null && !esUuid(profesionalId)) {
+      throw new BadRequestException('Elegí a quién reasignar los turnos');
+    }
+    return this.porCada(ids, async (id) => {
+      await this.turnos.actualizar(negocio, id, { profesionalId });
+    });
+  }
+
   private leerIds(valor: unknown): string[] {
-    if (
-      !Array.isArray(valor) ||
-      valor.length === 0 ||
-      !valor.every((id): id is string => typeof id === 'string')
-    ) {
+    if (!Array.isArray(valor) || valor.length === 0 || !valor.every(esUuid)) {
       throw new BadRequestException('Elegí al menos un turno');
     }
-    return [...new Set(valor)];
+    return [...new Set<string>(valor)];
   }
 
   /** Uno por uno: si uno falla, los demás se resuelven igual. */
@@ -132,11 +193,17 @@ export class TurnosAResolverService {
           id,
           motivo:
             error instanceof HttpException
-              ? error.message
+              ? mensajeDe(error)
               : 'No se pudo completar. Probá de nuevo.',
         });
       }
     }
     return resultado;
   }
+}
+
+/** Si es un error de validación, el mensaje del campo dice más que el general. */
+function mensajeDe(error: HttpException): string {
+  const cuerpo = error.getResponse() as { campos?: { mensaje: string }[] };
+  return cuerpo.campos?.[0]?.mensaje ?? error.message;
 }

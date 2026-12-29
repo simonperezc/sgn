@@ -550,6 +550,13 @@ describe('Empleados y permisos por panel (CU 13)', () => {
         })
         .expect(201);
 
+      // Desde el Sprint 6 (RF-107), un turno futuro se reasigna antes de la baja.
+      await como(IAM_DUENA)
+        .patch(
+          `/negocios/${negocioA.id}/turnos/${(turno.body as { id: string }).id}`,
+          { profesionalId: null },
+        )
+        .expect(200);
       await como(IAM_DUENA).delete(`${rutaEmpleados()}/${eva.id}`).expect(204);
 
       const agenda = await como(IAM_DUENA)

@@ -16,6 +16,7 @@ import {
   type HorarioDisponible,
 } from '../negocios/negocio.validacion';
 import { porIncorporacion } from '../agenda/agenda-profesionales';
+import { exigirSinTurnosFuturos } from './dejar-de-atender';
 import {
   esUuid,
   validarNombreVisible,
@@ -118,6 +119,9 @@ export class ProfesionalService {
       );
       if (!profesional) {
         throw new NotFoundException('El profesional no existe');
+      }
+      if (datos.atiende === false && profesional.atiende) {
+        await exigirSinTurnosFuturos(em, profesional);
       }
       if ('atiende' in datos) {
         profesional.atiende = datos.atiende as boolean;

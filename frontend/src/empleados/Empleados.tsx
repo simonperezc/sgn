@@ -7,6 +7,7 @@ import {
   agregarEmpleado,
   cambiarPanelesDefecto,
   cambiarPanelesEmpleado,
+  conTurnosFuturos,
   obtenerPanelEmpleados,
   quitarEmpleado,
   type Empleado,
@@ -37,6 +38,8 @@ export default function Empleados({ idToken, negocioId, horarioNegocio, onSesion
   const [correo, setCorreo] = useState('')
   const [errorCorreo, setErrorCorreo] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** Profesional con turnos futuros que impiden la baja (RF-107). */
+  const [porResolver, setPorResolver] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [defecto, setDefecto] = useState<string[]>([])
   const [edicion, setEdicion] = useState<Edicion | null>(null)
@@ -64,8 +67,10 @@ export default function Empleados({ idToken, negocioId, horarioNegocio, onSesion
   function mostrarError(causa: unknown) {
     if (causa instanceof SesionVencidaError) onSesionVencida()
     else if (causa instanceof DatosInvalidosError) setError(causa.campos[0]?.mensaje ?? ERROR_GENERAL)
-    else if (causa instanceof OperacionRechazadaError) setError(causa.message)
-    else setError(ERROR_GENERAL)
+    else if (causa instanceof OperacionRechazadaError) {
+      setError(causa.message)
+      setPorResolver(conTurnosFuturos(causa.detalle))
+    } else setError(ERROR_GENERAL)
   }
 
   function reemplazar(empleado: Empleado) {
@@ -78,6 +83,7 @@ export default function Empleados({ idToken, negocioId, horarioNegocio, onSesion
   }
 
   function limpiarMensajes() {
+    setPorResolver(null)
     setError(null)
     setErrorCorreo(null)
     setAviso(null)
@@ -163,7 +169,7 @@ export default function Empleados({ idToken, negocioId, horarioNegocio, onSesion
       <p>
         <Link to={`/negocios/${negocioId}`}>Volver al panel</Link>
       </p>
-      {error && (
+      {error && !porResolver && (
         <p role="alert" className="error">
           {error}
         </p>
@@ -255,6 +261,14 @@ export default function Empleados({ idToken, negocioId, horarioNegocio, onSesion
                     ¿Quitar a {empleado.nombre}? Pierde el acceso al negocio.
                     <button onClick={() => void quitar(empleado)}>Sí, quitar</button>
                     <button onClick={() => setAQuitar(null)}>No</button>
+                    {porResolver && (
+                      <span role="alert" className="error">
+                        {error}{' '}
+                        <Link to={`/negocios/${negocioId}/turnos-a-resolver?profesional=${porResolver}`}>
+                          Ver los turnos
+                        </Link>
+                      </span>
+                    )}
                   </span>
                 ) : (
                   <span className="acciones">

@@ -34,6 +34,8 @@ export interface TurnoDeFicha {
   fecha: string;
   horaInicio: string;
   servicio: string;
+  /** Quién lo atiende o lo atendió, aunque ya no trabaje en el negocio. */
+  profesional: string;
   estado: EstadoTurno;
   resultado: ResultadoTurno | null;
   notaCierre: string | null;
@@ -52,6 +54,7 @@ function aTurnoDeFicha(turno: Turno): TurnoDeFicha {
     fecha: turno.fecha,
     horaInicio: turno.horaInicio.slice(0, 5),
     servicio: turno.servicio.nombre,
+    profesional: turno.profesional.nombreVisible,
     estado: turno.estado,
     resultado: turno.resultado,
     notaCierre: turno.notaCierre,
@@ -112,7 +115,7 @@ export class FichaClienteService {
     const cliente = await this.buscar(em, negocioId, clienteId);
     const turnos = await em.find(Turno, {
       where: turnosQueOcupan({ negocioId, clienteId }),
-      relations: { servicio: true },
+      relations: { servicio: true, profesional: true },
       order: { fecha: 'DESC', horaInicio: 'DESC' },
     });
     return {

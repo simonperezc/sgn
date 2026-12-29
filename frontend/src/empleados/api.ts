@@ -66,6 +66,13 @@ export function quitarEmpleado(idToken: string, negocioId: string, empleadoId: s
   return pedir<void>(`${ruta(negocioId)}/${empleadoId}`, idToken, { method: 'DELETE' })
 }
 
+/** RF-107: si el rechazo es por turnos futuros, de quién son. */
+export function conTurnosFuturos(detalle: Record<string, unknown>): string | null {
+  return detalle.motivo === 'TURNOS_FUTUROS' && typeof detalle.profesionalId === 'string'
+    ? detalle.profesionalId
+    : null
+}
+
 /** Integrante del negocio que puede atender turnos (CU 24, RF-101). */
 export interface Profesional {
   id: string
