@@ -125,7 +125,7 @@ describe('Profesionales del negocio (CU 24, RF-101)', () => {
     });
   });
 
-  it('CP-S6-55 (configuración): al desmarcar "Atiende turnos" deja de figurar en los servicios y conserva su acceso', async () => {
+  it('al desmarcar "Atiende turnos" deja de figurar en los servicios y conserva su acceso', async () => {
     const { id } = await eva();
 
     await como(IAM_DUENA)

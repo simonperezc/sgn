@@ -10,6 +10,7 @@ import { Empleado } from '../../src/nucleo/entities/empleado.entity';
 import { AusenciaProfesional } from '../../src/nucleo/entities/ausencia-profesional.entity';
 import { CierreNegocio } from '../../src/nucleo/entities/cierre-negocio.entity';
 import { Profesional } from '../../src/nucleo/entities/profesional.entity';
+import { AntecedenteClinico } from '../../src/modulos/odontologia/entities/antecedente-clinico.entity';
 import { DuenoAtiende } from '../utils/dueno-atiende';
 import { ConversacionBot } from '../../src/nucleo/entities/conversacion-bot.entity';
 import { MensajeTurno } from '../../src/nucleo/entities/mensaje-turno.entity';
@@ -75,6 +76,7 @@ export async function prepararBaseDePrueba({
       MetaFinanciera,
       PoliticaPrivacidad,
       ConsentimientoInformado,
+      AntecedenteClinico,
     ],
     subscribers: duenoAtiende ? [DuenoAtiende] : [],
     migrations: [join(__dirname, '../../src/migrations/*.ts')],

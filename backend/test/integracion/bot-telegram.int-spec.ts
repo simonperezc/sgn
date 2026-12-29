@@ -282,7 +282,7 @@ describe('Bot de Telegram (CU 9)', () => {
       expect(consentimientos).toEqual([
         expect.objectContaining({
           clienteId: turno.clienteId,
-          politica: expect.objectContaining({ version: '1.0' }) as unknown,
+          politica: expect.objectContaining({ version: '1.1' }) as unknown,
           fechaHora: expect.any(Date) as unknown,
         }),
       ]);

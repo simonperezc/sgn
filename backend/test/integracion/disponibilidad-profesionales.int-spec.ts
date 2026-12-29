@@ -181,6 +181,7 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
     ds = await prepararBaseDePrueba();
     politica = await ds.getRepository(PoliticaPrivacidad).findOneByOrFail({
       destinatario: DestinatarioPolitica.CLIENTE,
+      version: '1.1',
     });
     mp = new MercadoPagoFalso();
     canal = new CanalFalso();
@@ -550,6 +551,38 @@ describe('Disponibilidad por profesional (RF-102, RF-103)', () => {
       await tocar(`srv:${consulta.id}`);
       await tocar(`prof:${profesional.id}`);
     }
+
+    it('CP-S6-55: al desmarcar "Atiende turnos" deja de ofrecerse en la web y en el bot, y conserva su acceso', async () => {
+      const bruno = await ds
+        .getRepository(Usuario)
+        .save({ idIAM: 'iam-bruno', nombre: 'Bruno', correo: 'b@x.com' });
+      await marcarComoProfesional(ds.manager, negocio.id, bruno);
+      const enLaWeb = async () => {
+        const body = (await api().get(publica()).expect(200)).body as unknown;
+        return (
+          body as { servicios: { profesionales: { nombre: string }[] }[] }
+        ).servicios[0].profesionales.map(({ nombre }) => nombre);
+      };
+      const enElBot = async () => {
+        await escribir(`/start ${negocio.id}`);
+        await tocar('menu:reservar');
+        await tocar(`srv:${consulta.id}`);
+        return opciones();
+      };
+      expect(await enLaWeb()).toContain('Eva');
+      expect(await enElBot()).toContain(`prof:${eva.id}`);
+
+      await patch(`profesionales/${eva.id}`, { atiende: false }).expect(200);
+
+      expect(await enLaWeb()).toEqual(['Florencia', 'Bruno']);
+      const ofrecidos = await enElBot();
+      expect(ofrecidos).toContain(`prof:${flor.id}`);
+      expect(ofrecidos).not.toContain(`prof:${eva.id}`);
+      await api()
+        .get(`${base()}/turnos?fecha=${FECHA}`)
+        .set('Authorization', como(IAM_EVA))
+        .expect(200);
+    });
 
     it('CP-S6-59: los datos públicos muestran el nombre visible, sin el correo ni el nombre de la cuenta', async () => {
       await patch(`profesionales/${eva.id}`, {

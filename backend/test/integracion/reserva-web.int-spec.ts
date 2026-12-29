@@ -127,7 +127,7 @@ describe('Reserva vía formulario web con consentimiento y pago en efectivo (CU 
       .getRepository(PoliticaPrivacidad)
       .findOneByOrFail({
         destinatario: DestinatarioPolitica.CLIENTE,
-        version: '1.0',
+        version: '1.1',
       });
     politicaUsuario = await ds
       .getRepository(PoliticaPrivacidad)
@@ -168,9 +168,10 @@ describe('Reserva vía formulario web con consentimiento y pago en efectivo (CU 
     };
 
     expect(politica.id).toBe(politicaCliente.id);
-    expect(politica.version).toBe('1.0');
+    expect(politica.version).toBe('1.1');
     expect(politica.texto).toContain('Consultorio Pérez es responsable');
     expect(politica.texto).toContain('Estados Unidos');
+    expect(politica.texto).toContain('antecedentes de salud');
     expect(politica.texto).not.toContain('{negocio}');
   });
 
@@ -223,7 +224,7 @@ describe('Reserva vía formulario web con consentimiento y pago en efectivo (CU 
         where: { clienteId: cliente.id },
         relations: { politica: true },
       });
-    expect(consentimiento.politica.version).toBe('1.0');
+    expect(consentimiento.politica.version).toBe('1.1');
     expect(consentimiento.politica.destinatario).toBe(
       DestinatarioPolitica.CLIENTE,
     );
