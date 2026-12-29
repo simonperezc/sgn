@@ -84,6 +84,21 @@ export function atiendeEseDia(horario: HorarioDisponible): boolean {
   return Object.values(horario).some((franjas) => franjas.length > 0);
 }
 
+/**
+ * Traba el registro del profesional hasta el fin de la transacción y confirma
+ * que sigue atendiendo: una baja simultánea espera, o ya se ve acá (RF-107).
+ */
+export async function sigueAtendiendo(
+  em: EntityManager,
+  profesionalId: string,
+): Promise<boolean> {
+  const profesional = await em.findOne(Profesional, {
+    where: { id: profesionalId, atiende: true },
+    lock: { mode: 'pessimistic_read' },
+  });
+  return profesional !== null;
+}
+
 /** Filtro de turnos por profesional; sin id, los de todos (RF-105). */
 export function enLaAgendaDe(profesionalId?: string): {
   profesionalId?: string;

@@ -14,6 +14,8 @@ export interface TurnoHistorial {
   fecha: string
   horaInicio: string
   servicio: string
+  /** Quién lo atiende o lo atendió, aunque ya no trabaje en el negocio. */
+  profesional: string
   estado: 'PENDIENTE_PAGO' | 'CONFIRMADO' | 'CANCELADO'
   resultado: 'REALIZADO' | 'NO_ASISTIO' | null
   notaCierre: string | null

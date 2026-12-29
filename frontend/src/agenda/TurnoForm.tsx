@@ -56,7 +56,7 @@ export default function TurnoForm({
   const [servicioId, setServicioId] = useState(turno?.servicio.id ?? '')
   const [fecha, setFecha] = useState(turno?.fecha ?? fechaInicial)
   const [hora, setHora] = useState(turno?.horaInicio ?? '')
-  const [profesionalId, setProfesionalId] = useState(profesionalInicial)
+  const [profesionalId, setProfesionalId] = useState(turno?.profesional.id ?? profesionalInicial)
   const [errores, setErrores] = useState<Errores>({})
   const [sugerencias, setSugerencias] = useState<string[]>([])
   const [enviando, setEnviando] = useState(false)
@@ -68,9 +68,11 @@ export default function TurnoForm({
     ? servicios.filter((s) => equipo.profesionales.some((p) => realiza(p, s.id)))
     : servicios
   const posibles = equipo.profesionales.filter((p) => servicioId && realiza(p, servicioId))
-  const eligeProfesional = !turno && !equipo.agendaPropia && posibles.length > 1
-  // Si el elegido no realiza el servicio, vuelve a "Cualquiera".
-  const elegido = posibles.some((p) => p.id === profesionalId) ? profesionalId : ''
+  const eligeProfesional =
+    !equipo.agendaPropia &&
+    (posibles.length > 1 || (!!turno && posibles.some((p) => p.id !== turno.profesional.id)))
+  // En el alta, si el elegido no realiza el servicio vuelve a "Cualquiera".
+  const elegido = turno || posibles.some((p) => p.id === profesionalId) ? profesionalId : ''
 
   function mostrarError(error: unknown) {
     setSugerencias([])
@@ -111,7 +113,7 @@ export default function TurnoForm({
       fecha,
       horaInicio: hora,
     }
-    if (eligeProfesional && elegido) {
+    if (eligeProfesional && elegido && elegido !== turno?.profesional.id) {
       datos.profesionalId = elegido
     }
     if (busqueda.estado === 'encontrado') {
@@ -200,7 +202,10 @@ export default function TurnoForm({
         <label>
           Profesional
           <select value={elegido} onChange={(e) => setProfesionalId(e.target.value)}>
-            <option value="">Cualquiera (el que tenga menos turnos ese día)</option>
+            {!turno && <option value="">Cualquiera (el que tenga menos turnos ese día)</option>}
+            {turno && !posibles.some((p) => p.id === turno.profesional.id) && (
+              <option value={turno.profesional.id}>{turno.profesional.nombre}</option>
+            )}
             {posibles.map((profesional) => (
               <option key={profesional.id} value={profesional.id}>
                 {profesional.nombre}

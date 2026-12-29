@@ -36,6 +36,7 @@ import {
   enLaAgendaDe,
   porIncorporacion,
   profesionalesDelServicio,
+  sigueAtendiendo,
   sugerirEntreAgendas,
 } from '../agenda/agenda-profesionales';
 import { turnosQueOcupan } from '../agenda/vigencia';
@@ -233,12 +234,15 @@ function leerCliente(datos: DatosTurno): {
   };
 }
 
-function exigirFuturo(fecha: string, horaInicio: string): void {
+function yaPaso(fecha: string, horaInicio: string): boolean {
   const ahora = ahoraEnUruguay();
-  if (
-    fecha < ahora.fecha ||
-    (fecha === ahora.fecha && horaInicio <= ahora.hora)
-  ) {
+  return (
+    fecha < ahora.fecha || (fecha === ahora.fecha && horaInicio <= ahora.hora)
+  );
+}
+
+function exigirFuturo(fecha: string, horaInicio: string): void {
+  if (yaPaso(fecha, horaInicio)) {
     throw invalido([
       { campo: 'horaInicio', mensaje: 'Elegí una fecha y hora futuras' },
     ]);
@@ -424,7 +428,10 @@ export class TurnoService {
     return this.vista(id);
   }
 
-  /** Edición de fecha, horario, servicio o nota (CU 6, RF-25). */
+  /**
+   * Edición de fecha, horario, servicio, profesional o nota (CU 6, RF-25). Un
+   * `profesionalId` nulo lo pasa a cualquier otro que pueda (RF-107).
+   */
   async actualizar(
     negocio: Negocio,
     turnoId: string,
@@ -436,7 +443,15 @@ export class TurnoService {
       'fecha' in datos ? validarFecha(datos.fecha) : null,
       'horaInicio' in datos ? validarHora(datos.horaInicio) : null,
       'notaCliente' in datos ? validarNota(datos.notaCliente) : null,
+      'profesionalId' in datos && datos.profesionalId !== null
+        ? validarProfesionalId(datos.profesionalId)
+        : null,
     ]);
+    if (soloDe && 'profesionalId' in datos && datos.profesionalId !== soloDe) {
+      throw new ForbiddenException(
+        'No podés pasarle tus turnos a otra persona',
+      );
+    }
 
     const cambioParaElCliente = await this.dataSource.transaction(
       async (em) => {
@@ -457,20 +472,38 @@ export class TurnoService {
         const cambiaHorario =
           fecha !== turno.fecha || horaInicio !== turno.horaInicio.slice(0, 5);
 
+        const cambiaProfesional =
+          'profesionalId' in datos &&
+          datos.profesionalId !== turno.profesionalId;
+        const cambia = cambiaHorario || cambiaServicio || cambiaProfesional;
+
         if (cambiaHorario) {
           exigirFuturo(fecha, horaInicio);
+        } else if (cambiaProfesional && yaPaso(fecha, horaInicio)) {
+          throw new ConflictException(
+            'El turno ya empezó: no se puede reasignar',
+          );
         }
-        if (cambiaHorario || cambiaServicio) {
+        if (cambia) {
           await bloquearFechas(em, negocio.id, [turno.fecha, fecha]);
-          await this.exigirDisponible(
+          const profesional = await this.exigirDisponible(
             em,
             negocio,
             servicio,
-            await this.quienAtiende(em, negocio, turno, servicio),
+            cambiaProfesional
+              ? await this.destinos(
+                  em,
+                  negocio,
+                  servicio,
+                  turno,
+                  datos.profesionalId as string | null,
+                )
+              : await this.quienAtiende(em, negocio, turno, servicio),
             fecha,
             horaInicio,
             turno.id,
           );
+          turno.profesionalId = profesional.id;
         }
 
         turno.fecha = fecha;
@@ -482,11 +515,11 @@ export class TurnoService {
         if ('notaCliente' in datos) {
           turno.notaCliente = textoOpcional(datos.notaCliente);
         }
-        if (cambiaHorario || cambiaServicio) {
+        if (cambia) {
           turno.cambiadoPorNegocio = true;
         }
         await em.save(turno);
-        return cambiaHorario || cambiaServicio;
+        return cambia;
       },
     );
     // RF-98: solo si cambió algo que le importa al cliente (CP-S5-74).
@@ -649,6 +682,28 @@ export class TurnoService {
     return elegido;
   }
 
+  /** A quiénes se puede reasignar: el elegido o cualquiera que no sea el actual. */
+  private async destinos(
+    em: EntityManager,
+    negocio: Negocio,
+    servicio: Servicio,
+    turno: Turno,
+    elegidoId: string | null,
+  ): Promise<Profesional[]> {
+    if (elegidoId) {
+      return this.candidatos(em, negocio, servicio, elegidoId);
+    }
+    const otros = (await this.candidatos(em, negocio, servicio)).filter(
+      ({ id }) => id !== turno.profesionalId,
+    );
+    if (otros.length === 0) {
+      throw new ConflictException(
+        'Ningún otro profesional realiza ese servicio',
+      );
+    }
+    return otros;
+  }
+
   /**
    * Al editar, el turno sigue con su profesional: debe seguir atendiendo y, si
    * cambia el servicio, realizar el nuevo (CU 6, 4b).
@@ -705,7 +760,13 @@ export class TurnoService {
       excluirId,
     );
     if ('profesional' in resultado) {
-      return resultado.profesional;
+      const { profesional } = resultado;
+      if (!(await sigueAtendiendo(em, profesional.id))) {
+        throw new ConflictException(
+          `${profesional.nombreVisible} ya no atiende turnos`,
+        );
+      }
+      return profesional;
     }
 
     const ahora = ahoraEnUruguay();

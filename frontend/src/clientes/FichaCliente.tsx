@@ -172,7 +172,7 @@ export default function FichaCliente({ idToken, negocioId, onSesionVencida }: Pr
                 <strong>
                   {fechaLarga(turno.fecha)}, {turno.horaInicio}
                 </strong>{' '}
-                · {turno.servicio}
+                · {turno.servicio} con {turno.profesional}
               </span>
               <span>{ESTADO[turno.estado]}</span>
             </li>
@@ -192,7 +192,7 @@ export default function FichaCliente({ idToken, negocioId, onSesionVencida }: Pr
                 <strong>
                   {fechaLarga(turno.fecha)}, {turno.horaInicio}
                 </strong>{' '}
-                · {turno.servicio}
+                · {turno.servicio} con {turno.profesional}
               </span>
               <span>
                 {turno.resultado && RESULTADO[turno.resultado]}

@@ -53,8 +53,9 @@ export class TurnoController {
   aResolver(
     @NegocioActual() negocio: Negocio,
     @AccesoActual() acceso: AccesoNegocio,
+    @Query('profesionalId') bajaDe?: string,
   ) {
-    return this.afectados.listar(negocio, acceso.agendaPropia);
+    return this.afectados.listar(negocio, acceso.agendaPropia, bajaDe);
   }
 
   @Post('a-resolver/cancelar')
@@ -62,11 +63,28 @@ export class TurnoController {
   cancelarAfectados(
     @NegocioActual() negocio: Negocio,
     @AccesoActual() acceso: AccesoNegocio,
-    @Body() datos: { turnoIds?: unknown } = {},
+    @Body() datos: { turnoIds?: unknown; bajaDe?: unknown } = {},
   ) {
     return this.afectados.cancelar(
       negocio,
       datos?.turnoIds,
+      acceso.agendaPropia,
+      datos?.bajaDe,
+    );
+  }
+
+  /** RF-107: con `profesionalId` nulo, a cualquiera que pueda. */
+  @Post('a-resolver/reasignar')
+  @HttpCode(200)
+  reasignar(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+    @Body() datos: { turnoIds?: unknown; profesionalId?: unknown } = {},
+  ) {
+    return this.afectados.reasignar(
+      negocio,
+      datos?.turnoIds,
+      datos?.profesionalId,
       acceso.agendaPropia,
     );
   }

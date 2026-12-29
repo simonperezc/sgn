@@ -13,6 +13,7 @@ import { Usuario } from '../entities/usuario.entity';
 import type { ErrorCampo } from '../negocios/negocio.validacion';
 import { panelesAsignables, panelesDeEmpleado } from '../negocios/paneles';
 import { marcarComoProfesional } from '../profesionales/alta-profesional';
+import { exigirSinTurnosFuturos } from '../profesionales/dejar-de-atender';
 import {
   normalizarCorreo,
   validarCorreo,
@@ -199,16 +200,20 @@ export class EmpleadoService {
   /**
    * Baja del empleado (RF-53): borra el vínculo y pierde el acceso al
    * instante (CP-S5-19). Los turnos y clientes del negocio no cambian. Como
-   * profesional solo deja de atender: su registro se conserva (RF-101).
+   * profesional solo deja de atender: su registro se conserva (RF-101). Con
+   * turnos futuros se rechaza hasta resolverlos (RF-107).
    */
   async quitar(negocio: Negocio, empleadoId: string): Promise<void> {
     const empleado = await this.buscar(negocio, empleadoId);
     await this.empleados.manager.transaction(async (em) => {
-      await em.update(
-        Profesional,
-        { negocioId: negocio.id, usuarioId: empleado.usuarioId },
-        { atiende: false },
-      );
+      const profesional = await em.findOneBy(Profesional, {
+        negocioId: negocio.id,
+        usuarioId: empleado.usuarioId,
+      });
+      if (profesional?.atiende) {
+        await exigirSinTurnosFuturos(em, profesional);
+        await em.update(Profesional, profesional.id, { atiende: false });
+      }
       await em.delete(Empleado, empleado.id);
     });
   }

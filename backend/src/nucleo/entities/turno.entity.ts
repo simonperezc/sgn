@@ -117,7 +117,7 @@ export class Turno {
   profesional: Profesional;
 
   /**
-   * El negocio cambió la fecha, la hora o el servicio: el cliente puede
+   * El negocio cambió la fecha, la hora, el servicio o el profesional: el cliente puede
    * cancelarlo por el bot sin el límite de 23 horas, hasta el inicio.
    */
   @Column({ name: 'cambiado_por_negocio', default: false })

@@ -31,6 +31,7 @@ import {
   nombreSiHayVarios,
   quienesAtienden,
   realiza,
+  sigueAtendiendo,
 } from '../agenda/agenda-profesionales';
 import { turnosQueOcupan } from '../agenda/vigencia';
 import {
@@ -475,6 +476,9 @@ export class ReservaPublicaService {
       rangoDelTurno(horaInicio, servicio.duracionMin),
     );
     if ('profesional' in resultado) {
+      if (!(await sigueAtendiendo(em, resultado.profesional.id))) {
+        throw PROFESIONAL_NO_DISPONIBLE();
+      }
       return resultado.profesional;
     }
     const ahora = ahoraEnUruguay();
