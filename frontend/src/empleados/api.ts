@@ -1,5 +1,5 @@
 import { apiUrl } from '../auth/config'
-import { cabeceras, errorDe } from '../negocios/api'
+import { cabeceras, errorDe, type Horario } from '../negocios/api'
 
 export interface Empleado {
   id: string
@@ -76,11 +76,13 @@ export interface Profesional {
   atiende: boolean
   todosLosServicios: boolean
   servicioIds: string[]
+  /** RF-103: nulo si sigue el horario del servicio o el del negocio. */
+  horario: Horario | null
 }
 
 export type CambiosProfesional = Pick<
   Profesional,
-  'nombreVisible' | 'atiende' | 'todosLosServicios'
+  'nombreVisible' | 'atiende' | 'todosLosServicios' | 'horario'
 > & { servicioIds?: string[] }
 
 function rutaProfesionales(negocioId: string): string {

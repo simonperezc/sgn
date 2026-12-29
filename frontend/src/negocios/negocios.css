@@ -352,3 +352,10 @@
 .opciones-servicio {
   padding-left: 24px;
 }
+
+.fecha-puntual {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}

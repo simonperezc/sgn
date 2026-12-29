@@ -36,12 +36,22 @@ export interface Negocio {
   tieneFoto: boolean
 }
 
+/** RF-103: el horario del negocio, días y franjas propios, o solo fechas puntuales. */
+export type TipoHorario = 'NEGOCIO' | 'SEMANAL' | 'FECHAS'
+
+/** Franjas por fecha "AAAA-MM-DD". */
+export type HorarioPorFechas = Record<string, Franja[]>
+
 export interface Servicio {
   id: string
   nombre: string
   duracionMin: number
   /** Pesos uruguayos ("1500.00"); nulo si no tiene precio. */
   precio: string | null
+  tipoHorario: TipoHorario
+  horario: Horario | HorarioPorFechas | null
+  /** Falso si ningún profesional lo realiza: los clientes no lo ven. */
+  seOfrece: boolean
 }
 
 export type DatosNegocio = Pick<
@@ -215,6 +225,9 @@ export interface DatosServicio {
   duracionMin: number | null
   /** Vacío (null) = sin precio; sin precio no se puede pagar en línea. */
   precio: number | null
+  /** Van juntos y solo si el dueño cambió el horario. */
+  tipoHorario?: TipoHorario
+  horario?: Horario | HorarioPorFechas | null
 }
 
 export async function guardarServicio(

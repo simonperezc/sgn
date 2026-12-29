@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { SesionVencidaError } from '../auth/api'
-import { DatosInvalidosError, OperacionRechazadaError } from '../negocios/api'
+import { DatosInvalidosError, OperacionRechazadaError, type Horario } from '../negocios/api'
 import { nombresDePaneles } from '../negocios/paneles'
 import {
   agregarEmpleado,
@@ -18,6 +18,7 @@ import SelectorPaneles from './SelectorPaneles'
 interface Props {
   idToken: string
   negocioId: string
+  horarioNegocio: Horario
   onSesionVencida: () => void
 }
 
@@ -31,7 +32,7 @@ interface Edicion {
 }
 
 /** Panel de empleados (CU 13): alta por correo, permisos y baja. Solo el dueño. */
-export default function Empleados({ idToken, negocioId, onSesionVencida }: Props) {
+export default function Empleados({ idToken, negocioId, horarioNegocio, onSesionVencida }: Props) {
   const [panel, setPanel] = useState<PanelEmpleados | null>(null)
   const [correo, setCorreo] = useState('')
   const [errorCorreo, setErrorCorreo] = useState<string | null>(null)
@@ -281,6 +282,7 @@ export default function Empleados({ idToken, negocioId, onSesionVencida }: Props
             key={panel.empleados.map((e) => e.id).join()}
             idToken={idToken}
             negocioId={negocioId}
+            horarioNegocio={horarioNegocio}
             onSesionVencida={onSesionVencida}
           />
 

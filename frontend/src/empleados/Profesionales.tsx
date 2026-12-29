@@ -4,21 +4,30 @@ import {
   DatosInvalidosError,
   listarServicios,
   OperacionRechazadaError,
+  type Horario,
   type Servicio,
 } from '../negocios/api'
+import HorarioEditor from '../negocios/HorarioEditor'
+import { errorEnSemana, resumenSemana } from '../negocios/horarios'
 import type { Errores } from '../negocios/validacion'
 import { guardarProfesional, listarProfesionales, type Profesional } from './api'
 
 interface Props {
   idToken: string
   negocioId: string
+  horarioNegocio: Horario
   onSesionVencida: () => void
 }
 
 const ERROR_GENERAL = 'No pudimos completar la operación. Probá de nuevo en unos minutos.'
 
 /** Quién atiende turnos, con qué nombre y qué servicios realiza (CU 24, RF-101). */
-export default function Profesionales({ idToken, negocioId, onSesionVencida }: Props) {
+export default function Profesionales({
+  idToken,
+  negocioId,
+  horarioNegocio,
+  onSesionVencida,
+}: Props) {
   const [profesionales, setProfesionales] = useState<Profesional[] | null>(null)
   const [servicios, setServicios] = useState<Servicio[]>([])
   const [edicion, setEdicion] = useState<Profesional | null>(null)
@@ -47,11 +56,17 @@ export default function Profesionales({ idToken, negocioId, onSesionVencida }: P
     evento.preventDefault()
     if (!edicion) return
     setErrores({})
+    const errorHorario = edicion.horario ? errorEnSemana(edicion.horario) : null
+    if (errorHorario) {
+      setErrores({ horario: errorHorario })
+      return
+    }
     try {
       const guardado = await guardarProfesional(idToken, negocioId, edicion.id, {
         atiende: edicion.atiende,
         nombreVisible: edicion.nombreVisible,
         todosLosServicios: edicion.todosLosServicios,
+        horario: edicion.horario,
         ...(edicion.todosLosServicios ? {} : { servicioIds: edicion.servicioIds }),
       })
       setProfesionales((actuales) =>
@@ -115,6 +130,11 @@ export default function Profesionales({ idToken, negocioId, onSesionVencida }: P
                   ? `Atiende turnos · ${serviciosDe(profesional)}`
                   : 'No atiende turnos'}
               </span>
+              {profesional.atiende && profesional.horario && (
+                <span className="detalle-turno">
+                  Horario propio: {resumenSemana(profesional.horario)}
+                </span>
+              )}
               {profesional.nombre !== profesional.nombreVisible && (
                 <span className="detalle-turno">Cuenta: {profesional.nombre}</span>
               )}
@@ -186,6 +206,46 @@ export default function Profesionales({ idToken, negocioId, onSesionVencida }: P
                   {errores.servicioIds && (
                     <span role="alert" className="error">
                       {errores.servicioIds}
+                    </span>
+                  )}
+                </fieldset>
+                <fieldset>
+                  <legend>Horario</legend>
+                  <label className="opcion-panel">
+                    <input
+                      type="radio"
+                      name={`horario-${profesional.id}`}
+                      checked={edicion.horario === null}
+                      onChange={() => setEdicion({ ...edicion, horario: null })}
+                    />
+                    El del negocio o el de cada servicio
+                  </label>
+                  <label className="opcion-panel">
+                    <input
+                      type="radio"
+                      name={`horario-${profesional.id}`}
+                      checked={edicion.horario !== null}
+                      onChange={() =>
+                        setEdicion({ ...edicion, horario: profesional.horario ?? horarioNegocio })
+                      }
+                    />
+                    Horario propio
+                  </label>
+                  {edicion.horario && (
+                    <>
+                      <p className="detalle">
+                        Atiende solo cuando este horario coincide con el del servicio o el del
+                        negocio.
+                      </p>
+                      <HorarioEditor
+                        horario={edicion.horario}
+                        onChange={(horario) => setEdicion({ ...edicion, horario })}
+                      />
+                    </>
+                  )}
+                  {errores.horario && (
+                    <span role="alert" className="error">
+                      {errores.horario}
                     </span>
                   )}
                 </fieldset>

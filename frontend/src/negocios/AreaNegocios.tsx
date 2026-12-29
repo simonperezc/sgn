@@ -315,6 +315,8 @@ export default function AreaNegocios({
                     key={negocio.id}
                     idToken={idToken}
                     negocioId={negocio.id}
+                    horarioNegocio={negocio.horarioDisponible ?? {}}
+                    esDueno={negocio.rol === 'DUENO'}
                     onSesionVencida={onSesionVencida}
                   />
                 )}
@@ -345,6 +347,7 @@ export default function AreaNegocios({
                     key={negocio.id}
                     idToken={idToken}
                     negocioId={negocio.id}
+                    horarioNegocio={negocio.horarioDisponible ?? {}}
                     onSesionVencida={onSesionVencida}
                   />
                 )}
