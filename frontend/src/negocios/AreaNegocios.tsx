@@ -25,6 +25,8 @@ import Finanzas from '../finanzas/Finanzas'
 import Empleados from '../empleados/Empleados'
 import Notificaciones from '../notificaciones/Notificaciones'
 import FichaOdontologica from '../odontologia/FichaOdontologica'
+import DetallePresupuesto from '../odontologia/DetallePresupuesto'
+import Presupuestos from '../odontologia/Presupuestos'
 import TratamientoDetalle from '../odontologia/TratamientoDetalle'
 import Tratamientos from '../odontologia/Tratamientos'
 import { puedeUsar } from './paneles'
@@ -345,6 +347,37 @@ export default function AreaNegocios({
             }
           />
           <Route
+            path="/negocios/:negocioId/presupuestos"
+            element={
+              <ConNegocio negocios={negocios} panel="presupuestos">
+                {(negocio) => (
+                  <Presupuestos
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/presupuestos/:tratamientoId"
+            element={
+              <ConNegocio negocios={negocios} panel="presupuestos">
+                {(negocio) => (
+                  <DetallePresupuesto
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                    verTratamientos={puedeUsar(negocio, 'tratamientos')}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
             path="/negocios/:negocioId/tratamientos/:tratamientoId"
             element={
               <ConNegocio negocios={negocios} panel="tratamientos">
@@ -355,6 +388,7 @@ export default function AreaNegocios({
                     negocioId={negocio.id}
                     onSesionVencida={onSesionVencida}
                     puedeAgendar={puedeUsar(negocio, 'agenda')}
+                    verPresupuesto={puedeUsar(negocio, 'presupuestos')}
                   />
                 )}
               </ConNegocio>

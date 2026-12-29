@@ -5,6 +5,7 @@ import { SesionVencidaError } from '../auth/api'
 import { DatosInvalidosError, OperacionRechazadaError } from '../negocios/api'
 import { precio } from '../reserva/formato'
 import {
+  NOMBRE_ORIGEN,
   definirMeta,
   eliminarMovimiento,
   guardarMovimiento,
@@ -377,7 +378,7 @@ export default function Finanzas({ idToken, negocioId, onSesionVencida }: Props)
                   · {movimiento.concepto}
                   <span className="detalle-turno">
                     {fechaLarga(movimiento.fecha)}
-                    {!movimiento.editable && ' · Pago de un turno'}
+                    {movimiento.origen !== 'MANUAL' && ` · ${NOMBRE_ORIGEN[movimiento.origen]}`}
                   </span>
                 </span>
                 {movimiento.editable &&

@@ -79,6 +79,11 @@ export interface TurnoVista {
    * enviado, fallido o sin Telegram vinculado; nulo si no hubo aviso.
    */
   avisoCliente: EstadoMensajeTurno | null;
+  /**
+   * Se cobra fuera de la agenda, por ejemplo con el presupuesto de un
+   * tratamiento: no se le registra un cobro propio.
+   */
+  cobroAparte: boolean;
 }
 
 /** Profesionales para el filtro de la agenda y el alta de turnos (RF-105). */
@@ -105,6 +110,12 @@ export type AlCrearTurno = (
   turnoId: string,
 ) => Promise<void>;
 
+/** De esos turnos, cuáles se cobran fuera de la agenda (ids). */
+export type CobroAparte = (
+  em: EntityManager,
+  turnoIds: string[],
+) => Promise<string[]>;
+
 export type OyenteDeTurno = (evento: EventoTurno) => Promise<void>;
 
 const MENSAJE_SIN_LUGAR: Record<MotivoSinLugar, string> = {
@@ -128,6 +139,7 @@ export function aVista(
   turno: Turno,
   pago?: Pago | null,
   avisoCliente: EstadoMensajeTurno | null = null,
+  cobroAparte = false,
 ): TurnoVista {
   return {
     id: turno.id,
@@ -157,6 +169,7 @@ export function aVista(
     notaCierre: turno.notaCierre,
     fechaCierre: turno.fechaCierre,
     avisoCliente,
+    cobroAparte,
   };
 }
 
@@ -259,6 +272,7 @@ function exigirFuturo(fecha: string, horaInicio: string): void {
 export class TurnoService {
   private readonly logger = new Logger(TurnoService.name);
   private readonly oyentes: OyenteDeTurno[] = [];
+  private readonly cobrosAparte: CobroAparte[] = [];
 
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
@@ -269,6 +283,27 @@ export class TurnoService {
    */
   alCambiarTurno(oyente: OyenteDeTurno): void {
     this.oyentes.push(oyente);
+  }
+
+  /**
+   * Un módulo de rubro indica qué turnos se cobran por su lado. Así la agenda
+   * no depende de los módulos (RNF-25).
+   */
+  registrarCobroAparte(consulta: CobroAparte): void {
+    this.cobrosAparte.push(consulta);
+  }
+
+  async conCobroAparte(
+    turnoIds: string[],
+    em: EntityManager = this.dataSource.manager,
+  ): Promise<Set<string>> {
+    const aparte = new Set<string>();
+    if (turnoIds.length > 0) {
+      for (const consulta of this.cobrosAparte) {
+        (await consulta(em, turnoIds)).forEach((id) => aparte.add(id));
+      }
+    }
+    return aparte;
   }
 
   /** Después de guardar: un aviso que falla no deshace el cambio. */
@@ -354,9 +389,16 @@ export class TurnoService {
           .findBy({ turnoId: In(turnos.map((turno) => turno.id)) })
       : [];
     const porTurno = new Map(pagos.map((pago) => [pago.turnoId, pago]));
-    const avisos = await this.avisos(turnos.map((turno) => turno.id));
+    const ids = turnos.map((turno) => turno.id);
+    const avisos = await this.avisos(ids);
+    const aparte = await this.conCobroAparte(ids);
     return turnos.map((turno) =>
-      aVista(turno, porTurno.get(turno.id), avisos.get(turno.id) ?? null),
+      aVista(
+        turno,
+        porTurno.get(turno.id),
+        avisos.get(turno.id) ?? null,
+        aparte.has(turno.id),
+      ),
     );
   }
 
@@ -563,7 +605,13 @@ export class TurnoService {
       .getRepository(Pago)
       .findOneBy({ turnoId: turno.id });
     const avisos = await this.avisos([turno.id]);
-    return aVista(turno, pago, avisos.get(turno.id) ?? null);
+    const aparte = await this.conCobroAparte([turno.id]);
+    return aVista(
+      turno,
+      pago,
+      avisos.get(turno.id) ?? null,
+      aparte.has(turno.id),
+    );
   }
 
   /**

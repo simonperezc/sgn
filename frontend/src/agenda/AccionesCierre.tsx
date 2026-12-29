@@ -184,6 +184,10 @@ export default function AccionesCierre({
         </span>
       )}
 
+      {turno.cobroAparte && turno.estado === 'CONFIRMADO' && (
+        <span className="detalle-turno">Se cobra con el presupuesto de su tratamiento.</span>
+      )}
+
       {modo === 'cerrar' && (
         <div className="formulario">
           <fieldset>

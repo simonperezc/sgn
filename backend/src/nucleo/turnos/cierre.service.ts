@@ -191,7 +191,12 @@ export class CierreService {
           .findBy({ turnoId: In(turnos.map((turno) => turno.id)) })
       : [];
     const porTurno = new Map(pagos.map((pago) => [pago.turnoId, pago]));
-    return turnos.map((turno) => aVista(turno, porTurno.get(turno.id)));
+    const aparte = await this.turnos.conCobroAparte(
+      turnos.map((turno) => turno.id),
+    );
+    return turnos.map((turno) =>
+      aVista(turno, porTurno.get(turno.id), null, aparte.has(turno.id)),
+    );
   }
 
   /**
@@ -239,6 +244,13 @@ export class CierreService {
         throw new ConflictException({
           message: 'Este turno se paga en línea.',
           motivo: 'NO_COBRABLE',
+        });
+      }
+      if ((await this.turnos.conCobroAparte([turno.id], em)).size > 0) {
+        throw new ConflictException({
+          message:
+            'Este turno es parte de un tratamiento con presupuesto aceptado: registrá el pago en el presupuesto.',
+          motivo: 'COBRO_APARTE',
         });
       }
       const servicio = await em.findOneByOrFail(Servicio, {

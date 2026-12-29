@@ -18,11 +18,14 @@ import {
   type DatosTurno,
   type TurnoVista,
 } from '../../../nucleo/turnos/turno.service';
-import type { EstadoTratamiento } from '../entities/enums';
+import { EstadoPresupuesto, type EstadoTratamiento } from '../entities/enums';
+import { Presupuesto } from '../entities/presupuesto.entity';
 import { SesionTratamiento } from '../entities/sesion-tratamiento.entity';
 import { Tratamiento } from '../entities/tratamiento.entity';
 import { exigirConsentimientoSalud } from '../pacientes/consentimiento-salud';
 import { exigirPaciente, exigirValidos } from '../pacientes/paciente';
+import { saldoDelTratamiento } from '../presupuestos/saldo';
+import { bloquearTratamiento } from './bloquear-tratamiento';
 import {
   calcularAvance,
   evaluarEstado,
@@ -76,8 +79,11 @@ function aResumen(tratamiento: Tratamiento): TratamientoResumen {
   return {
     id: tratamiento.id,
     nombre: tratamiento.nombre,
-    // Sin presupuesto todavía no hay saldo (RF-61 lo agrega).
-    estado: evaluarEstado(tratamiento.cancelado, avance, 0),
+    estado: evaluarEstado(
+      tratamiento.cancelado,
+      avance,
+      saldoDelTratamiento(tratamiento.presupuesto),
+    ),
     sesionesPlanificadas: avance.planificadas,
     sesionesRealizadas: avance.realizadas,
     avance: textoAvance(avance),
@@ -119,7 +125,11 @@ export class TratamientoService {
       where: {
         cliente: { negocioId, ...(clienteId ? { id: clienteId } : {}) },
       },
-      relations: { cliente: true, sesiones: { turno: true } },
+      relations: {
+        cliente: true,
+        sesiones: { turno: true },
+        presupuesto: { pagos: true },
+      },
       order: { creadoEn: 'DESC' },
     });
     return tratamientos.map(aResumen);
@@ -133,6 +143,7 @@ export class TratamientoService {
         relations: {
           cliente: true,
           sesiones: { turno: RELACIONES_TURNO },
+          presupuesto: { pagos: true },
         },
       });
     if (!tratamiento) {
@@ -140,14 +151,17 @@ export class TratamientoService {
     }
     const turnos = tratamiento.sesiones.map((sesion) => sesion.turno);
     const ocupadas = turnos.filter(ocupaSesion).length;
+    const rechazado =
+      tratamiento.presupuesto?.estado === EstadoPresupuesto.RECHAZADO;
     return {
       ...aResumen(tratamiento),
       sesiones: turnos
         .sort((a, b) => ordenDe(a).localeCompare(ordenDe(b)))
         .map(aSesion),
-      sesionesPorAgendar: tratamiento.cancelado
-        ? 0
-        : Math.max(tratamiento.sesionesPlanificadas - ocupadas, 0),
+      sesionesPorAgendar:
+        tratamiento.cancelado || rechazado
+          ? 0
+          : Math.max(tratamiento.sesionesPlanificadas - ocupadas, 0),
     };
   }
 
@@ -188,7 +202,7 @@ export class TratamientoService {
       'cancelado' in datos ? validarCancelado(datos.cancelado) : null,
     ]);
     await this.dataSource.transaction(async (em) => {
-      const tratamiento = await this.bloquear(em, negocioId, id);
+      const tratamiento = await bloquearTratamiento(em, negocioId, id);
       if ('nombre' in datos) {
         tratamiento.nombre = (datos.nombre as string).trim();
       }
@@ -257,7 +271,7 @@ export class TratamientoService {
         : { campo: 'turnoId', mensaje: 'Elegí el turno a vincular' },
     ]);
     await this.dataSource.transaction(async (em) => {
-      const tratamiento = await this.bloquear(em, negocioId, id);
+      const tratamiento = await bloquearTratamiento(em, negocioId, id);
       const turno = await em.findOne(Turno, {
         where: {
           id: turnoId as string,
@@ -306,7 +320,7 @@ export class TratamientoService {
       { ...datos, clienteId: paciente.id, clienteNuevo: undefined },
       acceso.agendaPropia,
       async (em, turnoId) => {
-        const tratamiento = await this.bloquear(em, negocio.id, id);
+        const tratamiento = await bloquearTratamiento(em, negocio.id, id);
         await this.agregarSesion(em, tratamiento, turnoId);
       },
     );
@@ -320,7 +334,7 @@ export class TratamientoService {
     acceso: AccesoNegocio,
   ): Promise<TratamientoVista> {
     await this.dataSource.transaction(async (em) => {
-      await this.bloquear(em, negocioId, id);
+      await bloquearTratamiento(em, negocioId, id);
       const sesion = await em.findOneBy(SesionTratamiento, {
         turnoId,
         tratamientoId: id,
@@ -332,23 +346,6 @@ export class TratamientoService {
       await em.delete(SesionTratamiento, { turnoId });
     });
     return this.obtener(negocioId, id);
-  }
-
-  /** Bloquea el tratamiento: dos vinculaciones a la vez no superan lo planificado. */
-  private async bloquear(
-    em: EntityManager,
-    negocioId: string,
-    id: string,
-  ): Promise<Tratamiento> {
-    const tratamiento = await em.findOne(Tratamiento, {
-      where: { id, cliente: { negocioId } },
-      relations: { cliente: true },
-      lock: { mode: 'pessimistic_write', tables: ['tratamiento'] },
-    });
-    if (!tratamiento) {
-      throw new NotFoundException('El tratamiento no existe');
-    }
-    return tratamiento;
   }
 
   private async sesionesOcupadas(
@@ -369,6 +366,17 @@ export class TratamientoService {
   ): Promise<void> {
     if (tratamiento.cancelado) {
       throw new ConflictException('El tratamiento está cancelado');
+    }
+    // Proceso del tratamiento: rechazado, queda sin sesiones agendadas.
+    if (
+      await em.existsBy(Presupuesto, {
+        tratamientoId: tratamiento.id,
+        estado: EstadoPresupuesto.RECHAZADO,
+      })
+    ) {
+      throw new ConflictException(
+        'El presupuesto está rechazado: no se agregan sesiones',
+      );
     }
     const actual = await em.findOne(SesionTratamiento, {
       where: { turnoId },
