@@ -21,6 +21,7 @@ import {
 } from '../negocios/negocio-acceso.guard';
 import { CierreService } from './cierre.service';
 import type { DatosCierre } from './cierre.service';
+import { TurnosAResolverService } from './turnos-a-resolver.service';
 import { TurnoService } from './turno.service';
 import type { DatosTurno } from './turno.service';
 
@@ -35,6 +36,7 @@ export class TurnoController {
   constructor(
     private readonly turnos: TurnoService,
     private readonly cierres: CierreService,
+    private readonly afectados: TurnosAResolverService,
   ) {}
 
   /** Antes de ':turnoId' para que no se tome como un id. */
@@ -44,6 +46,29 @@ export class TurnoController {
     @AccesoActual() acceso: AccesoNegocio,
   ) {
     return this.cierres.pendientes(negocio.id, acceso.agendaPropia);
+  }
+
+  /** CU 25: turnos dentro de un cierre o de una ausencia. */
+  @Get('a-resolver')
+  aResolver(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+  ) {
+    return this.afectados.listar(negocio, acceso.agendaPropia);
+  }
+
+  @Post('a-resolver/cancelar')
+  @HttpCode(200)
+  cancelarAfectados(
+    @NegocioActual() negocio: Negocio,
+    @AccesoActual() acceso: AccesoNegocio,
+    @Body() datos: { turnoIds?: unknown } = {},
+  ) {
+    return this.afectados.cancelar(
+      negocio,
+      datos?.turnoIds,
+      acceso.agendaPropia,
+    );
   }
 
   /** Quiénes atienden, para el filtro y el alta de turnos. */

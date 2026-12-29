@@ -19,6 +19,9 @@ import { Empleado } from '../../src/nucleo/entities/empleado.entity';
 import { Profesional } from '../../src/nucleo/entities/profesional.entity';
 import { EmpleadoController } from '../../src/nucleo/empleados/empleado.controller';
 import { EmpleadoService } from '../../src/nucleo/empleados/empleado.service';
+import { BloqueoController } from '../../src/nucleo/bloqueos/bloqueo.controller';
+import { BloqueoService } from '../../src/nucleo/bloqueos/bloqueo.service';
+import { TurnosAResolverService } from '../../src/nucleo/turnos/turnos-a-resolver.service';
 import { ProfesionalController } from '../../src/nucleo/profesionales/profesional.controller';
 import { ProfesionalService } from '../../src/nucleo/profesionales/profesional.service';
 import { TurnoController } from '../../src/nucleo/turnos/turno.controller';
@@ -99,6 +102,7 @@ export async function crearAppDePrueba(
       FinanzasController,
       EmpleadoController,
       ProfesionalController,
+      BloqueoController,
       WebhookTelegramController,
       NotificacionController,
     ],
@@ -110,6 +114,8 @@ export async function crearAppDePrueba(
       FinanzasService,
       EmpleadoService,
       ProfesionalService,
+      BloqueoService,
+      TurnosAResolverService,
       ClienteService,
       FichaClienteService,
       ReservaPublicaService,

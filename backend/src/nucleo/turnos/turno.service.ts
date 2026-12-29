@@ -103,6 +103,8 @@ export type OyenteDeTurno = (evento: EventoTurno) => Promise<void>;
 const MENSAJE_SIN_LUGAR: Record<MotivoSinLugar, string> = {
   OCUPADO: 'Ese horario ya está ocupado.',
   FUERA_DE_HORARIO: 'Ese horario está fuera del horario de atención.',
+  CERRADO: 'El negocio está cerrado ese día.',
+  AUSENTE: 'El profesional está ausente en ese horario.',
   SIN_PROFESIONAL: 'Ningún profesional realiza ese servicio.',
 };
 

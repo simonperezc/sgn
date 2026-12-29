@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import type { Negocio, Plantilla } from './api'
+import AvisoAResolver from '../agenda/AvisoAResolver'
 import AvisoPendientes from '../agenda/AvisoPendientes'
 import AvisoNotificaciones from '../notificaciones/AvisoNotificaciones'
 import FotoNegocio from './FotoNegocio'
@@ -30,6 +31,7 @@ export default function PanelNegocio({ idToken, negocio }: Props) {
       {puedeUsar(negocio, 'agenda') && (
         <>
           <AvisoNotificaciones idToken={idToken} negocioId={negocio.id} />
+          <AvisoAResolver idToken={idToken} negocioId={negocio.id} />
           <AvisoPendientes idToken={idToken} negocioId={negocio.id} />
         </>
       )}

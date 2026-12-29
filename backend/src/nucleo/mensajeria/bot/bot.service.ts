@@ -15,6 +15,7 @@ import {
   profesionalesDelServicio,
   serviciosOfrecidos,
 } from '../../agenda/agenda-profesionales';
+import { bloqueosEntre, sinBloqueos } from '../../agenda/bloqueos';
 import { ahoraEnUruguay } from '../../agenda/disponibilidad';
 import { turnosQueOcupan } from '../../agenda/vigencia';
 import { normalizarTelefono } from '../../clientes/telefono';
@@ -644,13 +645,26 @@ export class BotService implements OnModuleInit {
   ): Promise<Respuesta> {
     const servicio = await this.servicio(negocio, c.datos.servicioId);
     const profesionales = servicio ? await this.profesionales(c, negocio) : [];
+    const hoy = ahoraEnUruguay().fecha;
+    const limite = sumarDias(hoy, HORIZONTE_DIAS);
+    const bloqueos = await bloqueosEntre(
+      this.dataSource.manager,
+      negocio.id,
+      hoy,
+      limite,
+    );
     const atienden = (fecha: string) =>
       servicio !== null &&
       profesionales.some((profesional) =>
-        atiendeEseDia(horarioDelDia(negocio, servicio, profesional, fecha)),
+        atiendeEseDia(
+          sinBloqueos(
+            horarioDelDia(negocio, servicio, profesional, fecha),
+            bloqueos,
+            profesional.id,
+            fecha,
+          ),
+        ),
       );
-    const hoy = ahoraEnUruguay().fecha;
-    const limite = sumarDias(hoy, HORIZONTE_DIAS);
     const desde = c.datos.desde && c.datos.desde > hoy ? c.datos.desde : hoy;
     const fechas: string[] = [];
     let siguiente: string | null = null;

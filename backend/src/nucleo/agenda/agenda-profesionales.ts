@@ -10,7 +10,19 @@ import {
   Ocupado,
   sugerirHorarios,
 } from '../turnos/turno.validacion';
-import { aHora, aMinutos, diaDeLaSemana, Rango } from './disponibilidad';
+import {
+  ausenciasDelDia,
+  bloqueosEntre,
+  estaCerrado,
+  sinBloqueos,
+} from './bloqueos';
+import {
+  aHora,
+  aMinutos,
+  diaDeLaSemana,
+  Rango,
+  seSuperponen,
+} from './disponibilidad';
 import { horariosLibres } from './horarios-libres';
 import { turnosQueOcupan } from './vigencia';
 
@@ -19,9 +31,13 @@ export interface AgendaProfesional {
   profesional: Profesional;
   horario: HorarioDisponible;
   ocupados: Ocupado[];
+  /** Ya descontados del horario; sirven para explicar por qué no hay lugar. */
+  cerrado?: boolean;
+  ausencias?: Rango[];
 }
 
-export type MotivoSinLugar = 'OCUPADO' | 'FUERA_DE_HORARIO' | 'SIN_PROFESIONAL';
+export type MotivoSinLugar =
+  'OCUPADO' | 'FUERA_DE_HORARIO' | 'SIN_PROFESIONAL' | 'CERRADO' | 'AUSENTE';
 
 type ConHorario = Pick<Servicio, 'tipoHorario' | 'horario'>;
 
@@ -175,9 +191,17 @@ export async function agendasDelDia(
     Turno,
     turnosQueOcupan({ negocioId: negocio.id, fecha }),
   );
+  const bloqueos = await bloqueosEntre(em, negocio.id, fecha, fecha);
   return profesionales.map((profesional) => ({
     profesional,
-    horario: horarioDelDia(negocio, servicio, profesional, fecha),
+    horario: sinBloqueos(
+      horarioDelDia(negocio, servicio, profesional, fecha),
+      bloqueos,
+      profesional.id,
+      fecha,
+    ),
+    cerrado: estaCerrado(bloqueos, fecha),
+    ausencias: ausenciasDelDia(bloqueos, profesional.id, fecha),
     ocupados: turnos
       .filter((turno) => turno.profesionalId === profesional.id)
       .map((turno) => ({
@@ -207,9 +231,16 @@ export function asignarProfesional(
   );
   const libres = agendas.filter((_, i) => motivos[i] === null);
   if (libres.length === 0) {
-    return {
-      motivo: motivos.includes('OCUPADO') ? 'OCUPADO' : 'FUERA_DE_HORARIO',
-    };
+    if (motivos.includes('OCUPADO')) {
+      return { motivo: 'OCUPADO' };
+    }
+    if (agendas.some((agenda) => agenda.cerrado)) {
+      return { motivo: 'CERRADO' };
+    }
+    const ausente = agendas.some((agenda) =>
+      agenda.ausencias?.some((ausencia) => seSuperponen(rango, ausencia)),
+    );
+    return { motivo: ausente ? 'AUSENTE' : 'FUERA_DE_HORARIO' };
   }
   const elegida = libres.reduce((mejor, agenda) =>
     agenda.ocupados.length < mejor.ocupados.length ? agenda : mejor,

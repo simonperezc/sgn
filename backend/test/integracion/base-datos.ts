@@ -7,6 +7,8 @@ import { Usuario } from '../../src/nucleo/entities/usuario.entity';
 import { Negocio } from '../../src/nucleo/entities/negocio.entity';
 import { Cliente } from '../../src/nucleo/entities/cliente.entity';
 import { Empleado } from '../../src/nucleo/entities/empleado.entity';
+import { AusenciaProfesional } from '../../src/nucleo/entities/ausencia-profesional.entity';
+import { CierreNegocio } from '../../src/nucleo/entities/cierre-negocio.entity';
 import { Profesional } from '../../src/nucleo/entities/profesional.entity';
 import { DuenoAtiende } from '../utils/dueno-atiende';
 import { ConversacionBot } from '../../src/nucleo/entities/conversacion-bot.entity';
@@ -60,6 +62,8 @@ export async function prepararBaseDePrueba({
       Cliente,
       Empleado,
       Profesional,
+      CierreNegocio,
+      AusenciaProfesional,
       ConversacionBot,
       MensajeTurno,
       Notificacion,

@@ -12,6 +12,7 @@ import { ClientesModule } from './nucleo/clientes/clientes.module';
 import { ReservasModule } from './nucleo/reservas/reservas.module';
 import { FinanzasModule } from './nucleo/finanzas/finanzas.module';
 import { EmpleadosModule } from './nucleo/empleados/empleados.module';
+import { BloqueosModule } from './nucleo/bloqueos/bloqueos.module';
 import { ProfesionalesModule } from './nucleo/profesionales/profesionales.module';
 import { MensajeriaModule } from './nucleo/mensajeria/mensajeria.module';
 import { NotificacionesModule } from './nucleo/notificaciones/notificaciones.module';
@@ -55,6 +56,7 @@ import { AppService } from './app.service';
     FinanzasModule,
     EmpleadosModule,
     ProfesionalesModule,
+    BloqueosModule,
     MensajeriaModule,
     NotificacionesModule,
     OdontologiaModule,

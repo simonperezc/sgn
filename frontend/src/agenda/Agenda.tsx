@@ -13,6 +13,7 @@ import {
 } from './api'
 import { fechaLarga, hoy, sumarDias } from './fechas'
 import AccionesCierre from './AccionesCierre'
+import AvisoAResolver from './AvisoAResolver'
 import NombreCliente from './NombreCliente'
 import TurnoForm from './TurnoForm'
 
@@ -24,6 +25,8 @@ interface Props {
   verClientes: boolean
   /** Sin el panel de servicios no se enlaza su pantalla. */
   verServicios: boolean
+  /** Los cierres y las ausencias los registra solo el dueño (CU 25). */
+  esDueno: boolean
 }
 
 type Modo = { tipo: 'nuevo' } | { tipo: 'editar'; turno: Turno } | null
@@ -37,6 +40,7 @@ export default function Agenda({
   onSesionVencida,
   verClientes,
   verServicios,
+  esDueno,
 }: Props) {
   const [fecha, setFecha] = useState(hoy())
   const [turnos, setTurnos] = useState<Turno[] | null>(null)
@@ -103,7 +107,14 @@ export default function Agenda({
       <h2>Agenda</h2>
       <p>
         <Link to={`/negocios/${negocioId}`}>Volver al panel</Link>
+        {esDueno && (
+          <>
+            {' · '}
+            <Link to={`/negocios/${negocioId}/bloqueos`}>Cierres y ausencias</Link>
+          </>
+        )}
       </p>
+      <AvisoAResolver idToken={idToken} negocioId={negocioId} />
 
       <div className="navegacion-dia">
         <button aria-label="Día anterior" onClick={() => setFecha(sumarDias(fecha, -1))}>

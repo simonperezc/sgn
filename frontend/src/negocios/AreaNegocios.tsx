@@ -19,6 +19,8 @@ import { crearNegocioDesdeBorrador } from './borrador'
 import EditarNegocio from './EditarNegocio'
 import PanelNegocio from './PanelNegocio'
 import Servicios from './Servicios'
+import Bloqueos from '../bloqueos/Bloqueos'
+import TurnosAResolver from '../agenda/TurnosAResolver'
 import Finanzas from '../finanzas/Finanzas'
 import Empleados from '../empleados/Empleados'
 import Notificaciones from '../notificaciones/Notificaciones'
@@ -240,6 +242,38 @@ export default function AreaNegocios({
                     onSesionVencida={onSesionVencida}
                     verClientes={puedeUsar(negocio, 'clientes')}
                     verServicios={puedeUsar(negocio, 'servicios')}
+                    esDueno={negocio.rol === 'DUENO'}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/turnos-a-resolver"
+            element={
+              <ConNegocio negocios={negocios} panel="agenda">
+                {(negocio) => (
+                  <TurnosAResolver
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                    verClientes={puedeUsar(negocio, 'clientes')}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/bloqueos"
+            element={
+              <ConNegocio negocios={negocios} soloDueno>
+                {(negocio) => (
+                  <Bloqueos
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
                   />
                 )}
               </ConNegocio>
