@@ -2,6 +2,11 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
+import { ConsentimientoInformado } from '../../src/consentimiento/entities/consentimiento-informado.entity';
+import {
+  DestinatarioPolitica,
+  PoliticaPrivacidad,
+} from '../../src/consentimiento/entities/politica-privacidad.entity';
 import { AntecedenteClinico } from '../../src/modulos/odontologia/entities/antecedente-clinico.entity';
 import { TipoAntecedente } from '../../src/modulos/odontologia/entities/enums';
 import { Cliente } from '../../src/nucleo/entities/cliente.entity';
@@ -51,6 +56,8 @@ describe('Antecedentes clínicos (CU 14, RF-57)', () => {
       .set('Authorization', `Bearer ${firmarToken({ sub })}`)
       .send(datos);
   }
+  const consentir = (datos: object = { aceptado: true }) =>
+    pedir(DUENA, 'post', `${fichaDe()}/consentimiento`, datos);
   const fichaDe = (id = paciente.id) => `pacientes/${id}`;
   const registrar = (datos: object, sub = DUENA) =>
     pedir(sub, 'post', `${fichaDe()}/antecedentes`, datos);
@@ -99,6 +106,7 @@ describe('Antecedentes clínicos (CU 14, RF-57)', () => {
       notas: 'Prefiere la mañana',
       negocioId: negocio.id,
     });
+    await consentir().expect(200);
   });
 
   afterAll(async () => {
@@ -131,7 +139,13 @@ describe('Antecedentes clínicos (CU 14, RF-57)', () => {
     const body = (await pedir(DUENA, 'get', fichaDe()).expect(200))
       .body as unknown;
 
-    expect(body).toEqual({ id: paciente.id, nombre: 'Ana', antecedentes: [] });
+    expect(body).toEqual({
+      id: paciente.id,
+      nombre: 'Ana',
+      consentimientoSalud: expect.any(String) as unknown,
+      antecedentes: [],
+      tratamientos: [],
+    });
   });
 
   it.each([
@@ -196,6 +210,68 @@ describe('Antecedentes clínicos (CU 14, RF-57)', () => {
       .body as unknown;
     // Sin el teléfono ni las notas, que son del panel de clientes.
     expect(body).toEqual([{ id: paciente.id, nombre: 'Ana' }]);
+  });
+
+  describe('Consentimiento para los datos de salud', () => {
+    const vaciar = () => ds.query('DELETE FROM "consentimiento_informado"');
+    const consentimiento = async () => {
+      const body = (await pedir(DUENA, 'get', fichaDe()).expect(200))
+        .body as unknown;
+      return (body as { consentimientoSalud: string | null })
+        .consentimientoSalud;
+    };
+    const aceptar = async (version: string) =>
+      ds.getRepository(ConsentimientoInformado).save({
+        clienteId: paciente.id,
+        politicaId: (
+          await ds.getRepository(PoliticaPrivacidad).findOneByOrFail({
+            destinatario: DestinatarioPolitica.CLIENTE,
+            version,
+          })
+        ).id,
+      });
+
+    it('sin consentimiento no guarda antecedentes ni tratamientos', async () => {
+      await vaciar();
+
+      expect(await consentimiento()).toBeNull();
+      const respuesta = await registrar(PENICILINA).expect(409);
+      expect(respuesta.body).toMatchObject({ motivo: 'SIN_CONSENTIMIENTO' });
+      await pedir(DUENA, 'post', `${fichaDe()}/tratamientos`, {
+        nombre: 'Ortodoncia',
+        sesionesPlanificadas: 4,
+      }).expect(409);
+      expect(await guardados()).toBe(0);
+    });
+
+    it('al registrarlo queda la versión vigente, la fecha y quién lo registró, una sola vez', async () => {
+      await vaciar();
+      await consentir({}).expect(400);
+      await consentir().expect(200);
+      await consentir().expect(200);
+
+      const registros = await ds.getRepository(ConsentimientoInformado).find({
+        relations: { politica: true, registradoPor: true },
+      });
+      expect(registros).toMatchObject([
+        {
+          clienteId: paciente.id,
+          politica: { version: '1.1' },
+          registradoPor: { nombre: 'Florencia' },
+        },
+      ]);
+      await registrar(PENICILINA).expect(201);
+    });
+
+    it('vale el que aceptó al reservar con la cláusula 1.1, pero no el de la 1.0', async () => {
+      await vaciar();
+      await aceptar('1.0');
+      expect(await consentimiento()).toBeNull();
+
+      await aceptar('1.1');
+      expect(await consentimiento()).not.toBeNull();
+      await registrar(PENICILINA).expect(201);
+    });
   });
 
   it('un antecedente se corrige y se marca como no vigente, y nunca se borra', async () => {

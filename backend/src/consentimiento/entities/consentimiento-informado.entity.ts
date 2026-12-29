@@ -15,7 +15,8 @@ import { PoliticaPrivacidad } from './politica-privacidad.entity';
  * Consentimiento otorgado (RF-80): versión de la política aceptada, fecha y hora
  * y estado. El de un usuario se crea antes del registro en Cognito, sin usuario,
  * y se vincula cuando se crea su perfil local. El de un cliente se guarda junto
- * con su reserva (CU 7). Nunca es de los dos a la vez.
+ * con su reserva (CU 7), o lo registra el negocio si lo dio en persona (CU 14).
+ * Nunca es de los dos a la vez.
  */
 @Entity('consentimiento_informado')
 @Check(
@@ -49,6 +50,14 @@ export class ConsentimientoInformado {
   @ManyToOne(() => Cliente, { nullable: true, onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'cliente_id' })
   cliente: Cliente | null;
+
+  /** Quién del negocio registró que el cliente lo dio; nulo si lo aceptó él mismo. */
+  @Column({ name: 'registrado_por_id', type: 'uuid', nullable: true })
+  registradoPorId: string | null;
+
+  @ManyToOne(() => Usuario, { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'registrado_por_id' })
+  registradoPor: Usuario | null;
 
   @Column({
     type: 'enum',

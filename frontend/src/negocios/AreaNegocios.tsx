@@ -25,6 +25,7 @@ import Finanzas from '../finanzas/Finanzas'
 import Empleados from '../empleados/Empleados'
 import Notificaciones from '../notificaciones/Notificaciones'
 import FichaOdontologica from '../odontologia/FichaOdontologica'
+import TratamientoDetalle from '../odontologia/TratamientoDetalle'
 import Tratamientos from '../odontologia/Tratamientos'
 import { puedeUsar } from './paneles'
 import type { Errores } from './validacion'
@@ -338,6 +339,22 @@ export default function AreaNegocios({
                     idToken={idToken}
                     negocioId={negocio.id}
                     onSesionVencida={onSesionVencida}
+                  />
+                )}
+              </ConNegocio>
+            }
+          />
+          <Route
+            path="/negocios/:negocioId/tratamientos/:tratamientoId"
+            element={
+              <ConNegocio negocios={negocios} panel="tratamientos">
+                {(negocio) => (
+                  <TratamientoDetalle
+                    key={negocio.id}
+                    idToken={idToken}
+                    negocioId={negocio.id}
+                    onSesionVencida={onSesionVencida}
+                    puedeAgendar={puedeUsar(negocio, 'agenda')}
                   />
                 )}
               </ConNegocio>

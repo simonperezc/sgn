@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react'
-import { SesionVencidaError } from '../auth/api'
-import { DatosInvalidosError, OperacionRechazadaError } from '../negocios/api'
 import type { Errores } from '../negocios/validacion'
 import { guardarAntecedente, type Antecedente, type TipoAntecedente } from './api'
+import { leerErrores } from './errores'
 
 interface Props {
   idToken: string
   negocioId: string
   clienteId: string
   antecedentes: Antecedente[]
+  /** Sin el consentimiento del paciente no se agregan. */
+  puedeAgregar: boolean
   /** Se guardó un cambio: hay que volver a cargar la ficha. */
   onCambio: () => void
   onSesionVencida: () => void
@@ -19,14 +20,13 @@ const NOMBRE_TIPO: Record<TipoAntecedente, string> = {
   CONDICION_PREEXISTENTE: 'Condición preexistente',
 }
 
-const ERROR_GENERAL = 'No pudimos guardar el antecedente. Probá de nuevo en unos minutos.'
-
 /** Antecedentes clínicos del paciente (CU 14, pasos 3 y 4; RF-57). */
 export default function Antecedentes({
   idToken,
   negocioId,
   clienteId,
   antecedentes,
+  puedeAgregar,
   onCambio,
   onSesionVencida,
 }: Props) {
@@ -55,11 +55,9 @@ export default function Antecedentes({
       setEditando(null)
       onCambio()
     } catch (causa) {
-      if (causa instanceof SesionVencidaError) onSesionVencida()
-      else if (causa instanceof DatosInvalidosError)
-        setErrores(Object.fromEntries(causa.campos.map((c) => [c.campo, c.mensaje])))
-      else if (causa instanceof OperacionRechazadaError) setErrores({ general: causa.message })
-      else setErrores({ general: ERROR_GENERAL })
+      const leidos = leerErrores(causa)
+      if (leidos) setErrores(leidos)
+      else onSesionVencida()
     } finally {
       setGuardando(false)
     }
@@ -105,9 +103,11 @@ export default function Antecedentes({
       {!editando && (
         <>
           {errores.general && <p role="alert" className="error">{errores.general}</p>}
-          <p className="acciones">
-            <button onClick={() => abrir('nuevo')}>Agregar antecedente</button>
-          </p>
+          {puedeAgregar && (
+            <p className="acciones">
+              <button onClick={() => abrir('nuevo')}>Agregar antecedente</button>
+            </p>
+          )}
         </>
       )}
       {editando && (
